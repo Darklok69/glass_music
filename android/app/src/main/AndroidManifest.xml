@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Glass Music — application-level AndroidManifest.xml
+
+  Target profile:
+    - minSdk 24 (Android 7.0) — set in android/app/build.gradle (defaultConfig)
+    - Target device: Redmi Note 11, arm64-v8a
+    - MIUI 13 background-playback quirks: see docs/MIUI-GUIDE.md
+
+  This manifest is intentionally package-less: with AGP 8+ the namespace is
+  declared in android/app/build.gradle (`namespace 'com.example.glass_music'`)
+  and the manifest must NOT carry a package attribute.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Network access for streaming remote audio. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Keep the CPU awake while playing with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Required to run the media-playback foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Android 14+ (API 34) granular foreground-service type for media playback. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Android 13+ (API 33) runtime permission for the playback notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Check connectivity before/while streaming. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name="${applicationName}"
+        android:label="Glass Music"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/LaunchTheme">
+        <!--
+          usesCleartextTraffic="true": some stream URLs may be plain http.
+          Restrict this in production (e.g. res/xml/network_security_config.xml
+          allowing cleartext only for specific stream hosts) instead of a
+          blanket true.
+          @style/LaunchTheme is defined in res/values/styles.xml (standard
+          Flutter template resources).
+        -->
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Manifest merger note — do NOT redeclare the service here:
+          The advanced_music_player plugin declares its MediaSessionService
+          (androidx.media3.session.MediaSessionService, running as a
+          FOREGROUND_SERVICE_MEDIA_PLAYBACK foreground service) inside the
+          plugin's own manifest. The Gradle manifest merger merges it into the
+          final APK automatically. Adding a second <service> declaration in
+          this file would cause a duplicate-declaration / merge-conflict build
+          error, so this comment is intentionally the only trace of it.
+        -->
+    </application>
+</manifest>

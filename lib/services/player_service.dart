@@ -1,0 +1,158 @@
+// PlayerService — singleton playback facade for Glass Music.
+//
+// Wraps the advanced_music_player plugin (background playback via an
+// Android MediaSessionService / Media3 foreground service) and the local
+// YtMusicService that resolves fresh YouTube stream URLs.
+//
+// UI reads [state] (a ValueNotifier) to reflect playback status and calls
+// [playSong] / [toggle] / [seek] / [next] / [previous].
+
+import 'package:flutter/foundation.dart';
+
+import 'package:advanced_music_player/advanced_music_player.dart';
+
+import '../models/song.dart';
+import 'yt_service.dart';
+
+/// Playback status surfaced to the UI via [PlayerService.state].
+enum PlayerState { stopped, loading, playing, paused, error }
+
+class PlayerService {
+  PlayerService._();
+
+  static final PlayerService instance = PlayerService._();
+
+  /// Current playback status — the UI listens to this notifier.
+  final ValueNotifier<PlayerState> state = ValueNotifier(PlayerState.stopped);
+
+  /// The last error that occurred during playback (URL resolution or the
+  /// player plugin call); null when the last operation succeeded.
+  Object? lastError;
+
+  // --- Simple queue ---------------------------------------------------------
+
+  final List<Song> _queue = <Song>[];
+  int _currentIndex = -1;
+
+  /// Unmodifiable view of the play queue.
+  List<Song> get queue => List.unmodifiable(_queue);
+
+  /// Index of the song currently loaded in the player, or -1 when empty.
+  int get currentIndex => _currentIndex;
+
+  /// The song currently loaded in the player, or null if the queue is empty.
+  Song? get currentSong =>
+      (_currentIndex >= 0 && _currentIndex < _queue.length)
+          ? _queue[_currentIndex]
+          : null;
+
+  /// The underlying plugin player. NOTE: the exact AdvancedMusicPlayer API
+  /// may differ from the calls below — verify every method name/signature
+  /// against the plugin (advanced_music_player ^0.0.2) before building.
+  /// The plugin runs a MediaSessionService (Media3) as a foreground service
+  /// on Android, which is why FOREGROUND_SERVICE_MEDIA_PLAYBACK is declared
+  /// in android/app/src/main/AndroidManifest.xml (the service itself is
+  /// declared by the plugin and merged in by the manifest merger).
+  final AdvancedMusicPlayer _player = AdvancedMusicPlayer();
+
+  bool _initialized = false;
+
+  /// One-time setup. Called from main() inside its own try/catch.
+  Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
+    state.value = PlayerState.stopped;
+    debugPrint('PlayerService: initialized');
+  }
+
+  /// Enqueues [song] at the end of the queue and starts playing it.
+  Future<void> playSong(Song song) async {
+    _queue.add(song); // enqueue
+    await _playAt(_queue.length - 1); // ...and play it
+  }
+
+  /// Advances to the next queued song, if any (no wrap-around at the end).
+  Future<void> next() async {
+    if (_currentIndex < _queue.length - 1) {
+      await _playAt(_currentIndex + 1);
+    }
+  }
+
+  /// Goes back to the previous queued song, if any (no wrap-around).
+  Future<void> previous() async {
+    if (_currentIndex > 0) {
+      await _playAt(_currentIndex - 1);
+    }
+  }
+
+  /// Toggles between playing and paused; resumes playback from [stopped] or
+  /// [error] by replaying the current queue entry.
+  Future<void> toggle() async {
+    switch (state.value) {
+      case PlayerState.playing:
+        try {
+          // verify method name against the actual plugin API
+          await _player.pause();
+          state.value = PlayerState.paused;
+        } catch (e, st) {
+          _handleError(e, st, 'pause');
+        }
+      case PlayerState.paused:
+        try {
+          // verify method name against the actual plugin API
+          await _player.resume();
+          state.value = PlayerState.playing;
+        } catch (e, st) {
+          _handleError(e, st, 'resume');
+        }
+      case PlayerState.stopped:
+      case PlayerState.error:
+        if (_queue.isNotEmpty) {
+          await _playAt(_currentIndex < 0 ? 0 : _currentIndex);
+        }
+      case PlayerState.loading:
+        break; // ignore toggles while a stream is resolving
+    }
+  }
+
+  /// Seeks the current playback position.
+  Future<void> seek(Duration position) async {
+    try {
+      // verify seek signature against the actual plugin API
+      await _player.seek(position);
+    } catch (e, st) {
+      _handleError(e, st, 'seek');
+    }
+  }
+
+  // --- Internals ------------------------------------------------------------
+
+  /// Loads the queue entry at [index] and starts playback.
+  Future<void> _playAt(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    final Song song = _queue[index];
+    _currentIndex = index;
+    state.value = PlayerState.loading;
+    try {
+      // YouTube stream URLs expire (usually within a few hours), so a fresh
+      // URL must be resolved for EVERY playback — never cache them.
+      final String url = await YtMusicService.instance.resolveStreamUrl(song);
+
+      // NOTE: exact AdvancedMusicPlayer API may differ — verify against the
+      // plugin before building (see the note on [_player] above).
+      await _player.playUrl(url, title: song.title, artist: song.artists);
+
+      lastError = null;
+      state.value = PlayerState.playing;
+    } catch (e, st) {
+      _handleError(e, st, 'play "${song.title}"');
+    }
+  }
+
+  /// Stores the error, flags [PlayerState.error] and logs it.
+  void _handleError(Object e, StackTrace st, String what) {
+    lastError = e;
+    state.value = PlayerState.error;
+    debugPrint('PlayerService: failed to $what: $e\n$st');
+  }
+}

@@ -1,0 +1,64 @@
+# ============================================================================
+# glass_music - personal, ad-free YouTube Music player with a liquid-glass UI
+# ============================================================================
+#
+# Target device: Redmi Note 11 (Snapdragon 680), Android 11, MIUI 13.
+#
+# Known constraints:
+#   - Opus streams cap at ~130-160 kbps, so playback tops out well below
+#     lossless (there is no 320 kbps MP3/AAC option either).
+#   - The yt_flutter_musicapi plugin embeds a Python runtime (yt-dlp +
+#     ytmusicapi), adding roughly 25 MB to the APK size.
+#   - YouTube stream URLs expire (usually within a few hours) and must be
+#     re-fetched for every playback - never cache them across sessions.
+#   - This app bypasses YouTube's Terms of Service (it skips ads and enables
+#     background playback). Personal use only - do not distribute.
+# ============================================================================
+
+name: glass_music
+description: Personal ad-free YouTube Music player with a liquid-glass UI (Redmi Note 11 / Android 11; personal use only).
+version: 1.0.0+1
+publish_to: 'none' # private app, never published to pub.dev
+
+environment:
+  sdk: '>=3.5.0 <4.0.0' # Dart 3.5+ (Flutter 3.24+); not yet Dart 4
+
+dependencies:
+  # Flutter SDK bindings (widgets, material, foundation, ...).
+  flutter:
+    sdk: flutter
+
+  # YouTube Music search/browse + stream-URL extraction.
+  # NOTE: this plugin is UNMAINTAINED. The yt-dlp / ytmusicapi versions it
+  # relies on are pinned and tracked in docs/dependency-checklist.md -
+  # consult that file whenever YouTube changes break extraction.
+  yt_flutter_musicapi:
+    git:
+      url: https://github.com/golanpiyush/yt_flutter_musicapi.git
+      ref: main
+  # Alternative if the git plugin above ever breaks for good (pure Dart, no
+  # embedded Python, but no YouTube Music browsing API):
+  # youtube_explode_dart: ^2.3.5
+
+  # Background playback with a Media3 media session: lock-screen and
+  # notification controls on Android 11 / MIUI 13.
+  advanced_music_player: ^0.0.2
+
+  # Frosted "liquid glass" widgets (blur/translucency) for the UI.
+  liquid_glass_widgets: ^0.24.3
+
+  # App documents directory - cached thumbnails, downloaded tracks.
+  path_provider: ^2.1.x
+
+  # Plain HTTP for thumbnail fetches and stream-URL refresh calls.
+  http: ^1.2.x
+
+dev_dependencies:
+  # flutter_lints recommended rule set; wired up in analysis_options.yaml.
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true # Material icons for the player UI
+  assets:
+    # Default wallpaper rendered behind the glass panels (generated asset).
+    - assets/wallpaper.png

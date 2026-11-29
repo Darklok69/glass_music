@@ -1,0 +1,13 @@
+# Analyzer and linter configuration for glass_music.
+#
+# The rule set is the "recommended" one shipped by the flutter_lints package
+# (declared under dev_dependencies in pubspec.yaml).
+
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # flutter_lints' recommended set is enabled via the include above.
+    # Project-specific tweaks go here, for example:
+    #   avoid_print: false          # allow debug prints while developing
+    #   prefer_single_quotes: true  # enforce single quotes

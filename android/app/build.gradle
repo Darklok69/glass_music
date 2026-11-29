@@ -1,0 +1,70 @@
+// glass_music — app-level Gradle build file.
+// YouTube-Music player whose yt_flutter_musicapi plugin embeds Python
+// (yt-dlp / ytmusicapi) and bundles native .so libraries, so packaging and
+// shrinking settings below are tuned for that plugin (target: Redmi Note 11, arm64).
+
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    // The Flutter Gradle plugin. Must be applied after the Android/Kotlin plugins.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace "com.example.glass_music"
+
+    // Bump as needed when the app or a plugin requires newer SDK APIs.
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.example.glass_music"
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+
+        ndk {
+            // APK size vs wheel compatibility: restricting abiFilters keeps the APK
+            // small, but every Python wheel / .so bundled by yt_flutter_musicapi must
+            // be built for one of the listed ABIs or the plugin fails to load at
+            // runtime. The target device (Redmi Note 11) is arm64-v8a.
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
+    }
+
+    buildTypes {
+        release {
+            // TODO: replace with a real release keystore before distribution.
+            signingConfig signingConfigs.debug
+
+            // Shrinking disabled: minification/resource shrinking breaks plugin
+            // reflection and Python entrypoints (yt_flutter_musicapi loads code
+            // reflectively and resolves its Python entrypoints at runtime).
+            minifyEnabled false
+            shrinkResources false
+        }
+        debug {
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Required by the yt_flutter_musicapi bundled .so layout: the plugin
+            // ships its native libraries in the legacy (uncompressed, page-aligned)
+            // jniLibs packaging mode, so keep legacy packaging enabled.
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+// If the plugin pins old yt-dlp/ytmusicapi, override Python deps per
+// docs/dependency-checklist.md before the first gradle sync.

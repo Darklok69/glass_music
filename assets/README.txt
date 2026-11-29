@@ -1,0 +1,1 @@
+wallpaper.png generated locally by gen_wallpaper.py (pure-stdlib PNG writer); replace with any dark image — referenced by pubspec.yaml assets and used as the fixed glass background in lib/main.dart.
