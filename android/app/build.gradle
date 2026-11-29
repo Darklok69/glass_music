@@ -24,8 +24,7 @@ android {
         versionName "1.0.0"
 
         ndk {
-            // Target device (Redmi Note 11, Snapdragon 680) is arm64-v8a only —
-            // limiting to it halves the Chaquopy Python wheel downloads and APK size.
+            // Target device ...
             abiFilters "arm64-v8a"
         }
     }
