@@ -41,14 +41,7 @@ jobs:
 
       - name: Accept Android licenses
         run: yes | flutter doctor --android-licenses
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          api-level: 36
-          ndk-version: r26d
-          emulator: false
-
+        
       - name: Patch yt_flutter_musicapi plugin with pinned Python dependencies
         run: |
           PLUGIN_DIR=$(find "$HOME/.pub-cache" -type d -path '*yt_flutter_musicapi-*/android' 2>/dev/null | head -n 1)
