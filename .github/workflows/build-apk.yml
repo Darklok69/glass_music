@@ -51,23 +51,17 @@ jobs:
 
       - name: Patch yt_flutter_musicapi plugin with pinned Python dependencies
         run: |
-          PLUGIN_DIR="${GITHUB_WORKSPACE}/.pub-cache/git/yt_flutter_musicapi-*/android"
-          if [ -d "$PLUGIN_DIR" ]; then
+          PLUGIN_DIR=$(find "$HOME/.pub-cache" -type d -path '*yt_flutter_musicapi-*/android' 2>/dev/null | head -n 1)
+          if [ -n "$PLUGIN_DIR" ]; then
             echo "Found plugin at: $PLUGIN_DIR"
-            # Create requirements.txt with pinned versions
-            cat > "$PLUGIN_DIR/requirements.txt" << 'EOF'
-yt-dlp==2026.11.23
-ytmusicapi==1.12.4
-EOF
-            # Update build.gradle to use requirements.txt
+            printf 'yt-dlp==2026.11.23\nytmusicapi==1.12.4\n' > "$PLUGIN_DIR/requirements.txt"
             sed -i '/pip {/,/}/c\
             pip {\
                 options "-r", "requirements.txt"\
             }' "$PLUGIN_DIR/build.gradle"
             echo "Patched plugin build.gradle and created requirements.txt"
           else
-            echo "Plugin directory not found at expected location, checking alternatives..."
-            find / -name "yt_flutter_musicapi" -type d 2>/dev/null | head -5
+            echo "WARNING: yt_flutter_musicapi plugin not found in pub cache"
           fi
 
       - name: Get Flutter dependencies
