@@ -3,6 +3,10 @@
 # The rule set is the "recommended" one shipped by the flutter_lints package
 # (declared under dev_dependencies in pubspec.yaml).
 
+analyzer:
+  exclude:
+    - build/**
+    - android/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

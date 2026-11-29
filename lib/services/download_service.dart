@@ -96,8 +96,7 @@ class DownloadService {
   /// All downloaded tracks (manifest order).
   List<DownloadedTrack> get tracks => List.unmodifiable(_tracks.values);
 
-  File _fileFor(DownloadedTrack t) =>
-      File('${_dir!.path}/$t.fileName'.replaceAll('/$t.fileName', '/${t.fileName}'));
+  File _fileFor(DownloadedTrack t) => File('${_dir!.path}/${t.fileName}');
 
   Future<void> initialize() async {
     if (_dir != null) return;

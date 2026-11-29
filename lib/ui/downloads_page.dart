@@ -83,8 +83,10 @@ class DownloadsPage extends StatelessWidget {
                       style: const TextStyle(color: Colors.white),
                     ),
                     subtitle: Text(
-                      '${t.song.artists} • ${(t.sizeBytes / 1048576).toStringAsFixed(1)} MB'
-                      '${downloading ? ' • ${(p ?? 0) * 100 ~/ 1}%'.replaceAll('~/ 1', '') : ''}',
+                      downloading
+                          ? '${t.song.artists} • ${(p ?? 0) * 100}%'
+                          : '${t.song.artists} • '
+                              '${(t.sizeBytes / 1048576).toStringAsFixed(1)} MB',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: Colors.white.withOpacity(0.7)),

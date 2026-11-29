@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi.dart';
-import 'package:advanced_music_player/advanced_music_player.dart';
 
 import 'ui/downloads_page.dart';
 import 'ui/search_page.dart';
@@ -17,8 +16,9 @@ Future<void> main() async {
   // Each init step gets its own try/catch so one failing plugin
   // cannot prevent the rest of the app from starting.
   try {
-    // verify method name against actual plugin API
-    LiquidGlassWidgets.initialize();
+    // verified: liquid_glass_widgets 0.24.3 exposes
+    // static Future<void> initialize({bool enablePerformanceMonitor = true})
+    await LiquidGlassWidgets.initialize();
   } catch (e, st) {
     debugPrint('LiquidGlassWidgets.initialize() failed: $e\n$st');
   }

@@ -61,6 +61,8 @@ class PlayerService {
   /// One-time setup. Called from main() inside its own try/catch.
   Future<void> initialize() async {
     if (_initialized) return;
+    // advanced_music_player requires initialize() before any transport call.
+    await _player.initialize();
     _initialized = true;
     state.value = PlayerState.stopped;
     debugPrint('PlayerService: initialized');
@@ -100,11 +102,12 @@ class PlayerService {
         }
       case PlayerState.paused:
         try {
-          // verify method name against the actual plugin API
-          await _player.resume();
+          // advanced_music_player 0.0.2 has play(), not resume() (verified
+          // against plugin source) — play() resumes a paused player.
+          await _player.play();
           state.value = PlayerState.playing;
         } catch (e, st) {
-          _handleError(e, st, 'resume');
+          _handleError(e, st, 'play (resume)');
         }
       case PlayerState.stopped:
       case PlayerState.error:
@@ -145,7 +148,7 @@ class PlayerService {
       } else {
         // YouTube stream URLs expire (usually within a few hours), so a fresh
         // URL must be resolved for EVERY playback — never cache them.
-        final String resolved =
+        final String? resolved =
             await YtMusicService.instance.resolveStreamUrl(song);
         if (resolved == null || resolved.isEmpty) {
           throw StateError('no stream URL resolved for "${song.title}"');

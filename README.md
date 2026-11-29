@@ -18,6 +18,12 @@ Flutter and targeting a **Redmi Note 11 (Snapdragon 680, Android 11, MIUI 13)**.
   screen off and shows lock-screen / notification controls.
 - **UI** — `liquid_glass_widgets` provides the frosted-glass panels over a
   fixed `assets/wallpaper.png` background.
+- **Offline downloads** — the download icon on any search result saves the
+  resolved audio stream to the app-private documents dir
+  (`downloads/` + `manifest.json`, no storage permission needed on
+  Android 11 scoped storage). Downloaded songs play offline (local file is
+  preferred over streaming) and are listed under the Downloads button in the
+  app bar, where they can be played or deleted.
 
 ## Architecture
 
