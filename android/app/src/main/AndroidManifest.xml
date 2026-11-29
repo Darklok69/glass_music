@@ -32,6 +32,10 @@
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true"
         android:theme="@style/LaunchTheme">
+        <!-- Required by Flutter 3.29+ (v1 embedding deleted): declares v2. -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
         <!--
           usesCleartextTraffic="true": some stream URLs may be plain http.
           Restrict this in production (e.g. res/xml/network_security_config.xml
