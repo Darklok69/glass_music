@@ -1,44 +1,38 @@
-// glass_music/android/build.gradle - project-level (root) Gradle build file.
-//
-// Target profile:
-//   - minSdk 24 (Android 7.0) - configured in android/app/build.gradle
-//   - Target device: Redmi Note 11, arm64-v8a
-//   - MIUI 13 background playback: see docs/MIUI-GUIDE.md
-//
-// Keep the AGP and Kotlin versions here in sync with the plugins declared in
-// android/settings.gradle.
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
 
-buildscript {
-    ext.kotlin_version = '2.1.0' // Kotlin 2.x - bump together with settings.gradle
-    repositories {
-        google()
-        mavenCentral()
+android {
+    namespace "com.example.glass_music"
+    compileSdk flutter.compileSdkVersion
+    ndkVersion flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
     }
-    dependencies {
-        // Android Gradle Plugin, recent stable 8.7.x line.
-        // Bump deliberately and verify on a real device - newer AGP versions
-        // change manifest-merge and foreground-service behavior, which matters on MIUI.
-        classpath 'com.android.tools.build:gradle:8.7.3'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+
+    kotlinOptions {
+        jvmTarget = "1.8"
+    }
+
+    defaultConfig {
+        applicationId "com.example.glass_music"
+        minSdk 24
+        targetSdk flutter.targetSdkVersion
+        versionCode flutter.versionCode
+        versionName flutter.versionName
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+        }
     }
 }
 
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-
-// Point every module's build output into one shared ../build directory so
-// stale outputs never leak between modules; `gradlew clean` (task below)
-// deletes it.
-rootProject.buildDir = '../build'
-subprojects {
-    project.buildDir = "${rootProject.buildDir}/${project.name}"
-    project.evaluationDependsOn(':app')
-}
-
-tasks.register('clean', Delete) {
-    delete rootProject.buildDir
+flutter {
+    source = "../.."
 }
