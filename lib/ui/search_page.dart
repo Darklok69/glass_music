@@ -207,15 +207,55 @@ class _SearchPageState extends State<SearchPage> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: Colors.white.withOpacity(0.7)),
           ),
-          trailing: IconButton(
-            tooltip: 'Play',
-            icon: const Icon(Icons.play_circle_fill,
-                color: Colors.white, size: 36),
-            onPressed: () async {
-              // playSong() enqueues the song and starts playback; it resolves
-              // a fresh stream URL internally (YouTube URLs expire quickly).
-              await PlayerService.instance.playSong(song);
-            },
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // Download button — state comes from DownloadService.revision.
+              ValueListenableBuilder<int>(
+                valueListenable: DownloadService.instance.revision,
+                builder: (BuildContext context, int _, Widget? __) {
+                  final bool downloading =
+                      DownloadService.instance.isDownloading(song.id);
+                  final bool downloaded =
+                      DownloadService.instance.isDownloaded(song.id);
+                  final double? p = DownloadService.instance.progress[song.id];
+                  if (downloading) {
+                    return SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        value: p,
+                        strokeWidth: 2.5,
+                        color: Colors.white,
+                      ),
+                    );
+                  }
+                  return IconButton(
+                    tooltip: downloaded ? 'Downloaded' : 'Download for offline',
+                    icon: Icon(
+                      downloaded ? Icons.download_done : Icons.download,
+                      color: downloaded ? Colors.greenAccent : Colors.white70,
+                    ),
+                    onPressed: downloaded
+                        ? null
+                        : () async {
+                            await DownloadService.instance.download(song);
+                          },
+                  );
+                },
+              ),
+              IconButton(
+                tooltip: 'Play',
+                icon: const Icon(Icons.play_circle_fill,
+                    color: Colors.white, size: 36),
+                onPressed: () async {
+                  // playSong() enqueues the song and starts playback; it
+                  // plays the local file when downloaded, else resolves a
+                  // fresh stream URL (YouTube URLs expire quickly).
+                  await PlayerService.instance.playSong(song);
+                },
+              ),
+            ],
           ),
         ),
       ),

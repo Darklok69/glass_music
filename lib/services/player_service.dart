@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:advanced_music_player/advanced_music_player.dart';
 
 import '../models/song.dart';
+import 'download_service.dart';
 import 'yt_service.dart';
 
 /// Playback status surfaced to the UI via [PlayerService.state].
@@ -134,9 +135,23 @@ class PlayerService {
     _currentIndex = index;
     state.value = PlayerState.loading;
     try {
-      // YouTube stream URLs expire (usually within a few hours), so a fresh
-      // URL must be resolved for EVERY playback — never cache them.
-      final String url = await YtMusicService.instance.resolveStreamUrl(song);
+      // Offline first: if this song was downloaded, play the local file and
+      // skip the network entirely.
+      final String? localPath = DownloadService.instance.localPathFor(song);
+      String url;
+      if (localPath != null) {
+        url = Uri.file(localPath).toString(); // file:///... URI
+        debugPrint('PlayerService: playing local file $localPath');
+      } else {
+        // YouTube stream URLs expire (usually within a few hours), so a fresh
+        // URL must be resolved for EVERY playback — never cache them.
+        final String resolved =
+            await YtMusicService.instance.resolveStreamUrl(song);
+        if (resolved == null || resolved.isEmpty) {
+          throw StateError('no stream URL resolved for "${song.title}"');
+        }
+        url = resolved;
+      }
 
       // NOTE: exact AdvancedMusicPlayer API may differ — verify against the
       // plugin before building (see the note on [_player] above).

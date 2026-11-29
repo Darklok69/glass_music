@@ -48,10 +48,11 @@ dependencies:
   liquid_glass_widgets: ^0.24.3
 
   # App documents directory - cached thumbnails, downloaded tracks.
-  path_provider: ^2.1.x
+  # (2.1.4 is the newest line that still supports Dart 3.5 / Flutter 3.24.)
+  path_provider: ^2.1.4
 
-  # Plain HTTP for thumbnail fetches and stream-URL refresh calls.
-  http: ^1.2.x
+  # Plain HTTP for thumbnail fetches, stream-URL refresh and downloads.
+  http: ^1.2.0
 
 dev_dependencies:
   # flutter_lints recommended rule set; wired up in analysis_options.yaml.

@@ -5,8 +5,10 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi.dart';
 import 'package:advanced_music_player/advanced_music_player.dart';
 
+import 'ui/downloads_page.dart';
 import 'ui/search_page.dart';
 import 'ui/now_playing_bar.dart';
+import 'services/download_service.dart';
 import 'services/player_service.dart';
 
 Future<void> main() async {
@@ -33,6 +35,12 @@ Future<void> main() async {
     await PlayerService.instance.initialize();
   } catch (e, st) {
     debugPrint('PlayerService.instance.initialize() failed: $e\n$st');
+  }
+
+  try {
+    await DownloadService.instance.initialize();
+  } catch (e, st) {
+    debugPrint('DownloadService.instance.initialize() failed: $e\n$st');
   }
 
   runApp(
@@ -64,19 +72,38 @@ class GlassMusicApp extends StatelessWidget {
                       horizontal: 16,
                       vertical: 12,
                     ),
-                    child: Text(
-                      'Glass Music',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            shadows: const [
-                              Shadow(
-                                blurRadius: 8,
-                                color: Colors.black54,
-                              ),
-                            ],
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Glass Music',
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: const [
+                                    Shadow(
+                                      blurRadius: 8,
+                                      color: Colors.black54,
+                                    ),
+                                  ],
+                                ),
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Downloads',
+                          icon: const Icon(Icons.download, color: Colors.white),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DownloadsPage(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(child: const SearchPage()),
