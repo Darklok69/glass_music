@@ -25,10 +25,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Set up Python 3.11
+      - name: Set up Python 3.11 for Chaquopy
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -47,7 +44,7 @@ jobs:
           python3 --version
           flutter --version
 
-      - name: Accept Android licenses and install API 36
+      - name: Accept Android SDK licenses and install API 36
         shell: bash
         run: |
           set -euo pipefail
@@ -64,76 +61,69 @@ jobs:
           fi
 
           if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
-            echo "::error::sdkmanager not found"
+            echo "::error::Android sdkmanager was not found"
             exit 1
           fi
 
-          set +e
-          set +o pipefail
-          yes 2>/dev/null | "$SDKMANAGER" --licenses
-          LICENSE_STATUS=${PIPESTATUS[1]}
-          set -e
-          set -o pipefail
+          accept_licenses() {
+            set +e
+            set +o pipefail
+            yes 2>/dev/null | "$@"
+            local command_status=${PIPESTATUS[1]}
+            set -e
+            set -o pipefail
+            return "$command_status"
+          }
 
-          if [[ "$LICENSE_STATUS" -ne 0 ]]; then
-            echo "::error::Android licenses failed"
-            exit "$LICENSE_STATUS"
-          fi
+          accept_licenses "$SDKMANAGER" --licenses
 
           "$SDKMANAGER" --install "platforms;android-36"
 
-      - name: Configure Flutter Maven Central mirror
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      # FIX: file_picker 10.3.10 references flutter.compileSdkVersion
+      # without having the Flutter extension in its Android library project.
+      # Use the same compile SDK as the main application.
+
+      - name: Fix file_picker Android compileSdk
         shell: bash
         run: |
           set -euo pipefail
 
-          FLUTTER_BIN="$(command -v flutter)"
-          FLUTTER_ROOT="$(cd "$(dirname "$FLUTTER_BIN")/.." && pwd)"
+          FILE_PICKER_BUILD="$HOME/.pub-cache/hosted/pub.dev/file_picker-10.3.10/android/build.gradle"
 
-          SETTINGS="$FLUTTER_ROOT/packages/flutter_tools/gradle/settings.gradle.kts"
-
-          if [[ ! -f "$SETTINGS" ]]; then
-            echo "::error::Flutter Gradle settings file not found"
+          if [[ ! -f "$FILE_PICKER_BUILD" ]]; then
+            echo "::error::file_picker 10.3.10 build.gradle not found"
             exit 1
           fi
 
-          python3 - "$SETTINGS" <<'PY'
+          python3 - "$FILE_PICKER_BUILD" <<'PY'
           from pathlib import Path
           import sys
 
           path = Path(sys.argv[1])
           text = path.read_text(encoding="utf-8")
 
-          mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
+          old = "flutter.compileSdkVersion"
 
-          if mirror_url not in text:
-              if "dependencyResolutionManagement {" not in text:
-                  raise SystemExit("Unexpected Flutter settings.gradle.kts structure")
-
-              marker = "    repositories {\n"
-
-              if marker not in text:
-                  raise SystemExit("Flutter dependency repositories block not found")
-
-              mirror = (
-                  '        maven { url = uri("'
-                  + mirror_url
-                  + '") }\n'
+          if text.count(old) != 1:
+              raise SystemExit(
+                  "Expected exactly one flutter.compileSdkVersion reference "
+                  "in file_picker Android build.gradle"
               )
 
-              text = text.replace(marker, marker + mirror, 1)
-              path.write_text(text, encoding="utf-8")
+          text = text.replace(old, "36", 1)
+          path.write_text(text, encoding="utf-8")
 
-          print("Flutter Maven Central mirror configured.")
-          print(path)
+          print("file_picker compileSdk successfully changed to 36")
           PY
 
-          grep -n "maven-central.storage-download.googleapis.com" "$SETTINGS"
+          grep -n "compileSdk" "$FILE_PICKER_BUILD"
 
-      - name: Get Flutter dependencies
-        run: flutter pub get
+          grep -qE 'compileSdk[[:space:]]*=?[[:space:]]*36' "$FILE_PICKER_BUILD"
 
-      - name: Prepare Android Gradle files
+      - name: Prepare Android Gradle files and patch yt_flutter_musicapi
         shell: bash
         run: |
           set -euo pipefail
@@ -142,7 +132,6 @@ jobs:
           allprojects {
               repositories {
                   google()
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
                   mavenCentral()
               }
           }
@@ -162,20 +151,15 @@ jobs:
           }
           GRADLE
 
-          WRAPPER="android/gradle/wrapper/gradle-wrapper.properties"
+          WRAPPER_FILE="android/gradle/wrapper/gradle-wrapper.properties"
 
-          test -f "$WRAPPER"
+          test -f "$WRAPPER_FILE"
 
           sed -i -E \
             's#gradle-[0-9]+(\.[0-9]+)+-all\.zip#gradle-8.11.1-all.zip#' \
-            "$WRAPPER"
+            "$WRAPPER_FILE"
 
-          grep -qF "gradle-8.11.1-all.zip" "$WRAPPER"
-
-      - name: Patch yt_flutter_musicapi for Ubuntu
-        shell: bash
-        run: |
-          set -euo pipefail
+          grep -qF 'gradle-8.11.1-all.zip' "$WRAPPER_FILE"
 
           PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}"
 
@@ -186,7 +170,7 @@ jobs:
             2>/dev/null | head -n 1 || true)"
 
           if [[ -z "$YT_BUILD" ]]; then
-            echo "::error::yt_flutter_musicapi was not found"
+            echo "::error::yt_flutter_musicapi Android build.gradle was not found"
             exit 1
           fi
 
@@ -211,8 +195,8 @@ jobs:
                   'ext.kotlin_version = "2.2.0"'
               ),
               (
-                  'com.android.tools.build:gradle:8.7.3',
-                  'com.android.tools.build:gradle:8.9.1'
+                  'classpath("com.android.tools.build:gradle:8.7.3")',
+                  'classpath("com.android.tools.build:gradle:8.9.1")'
               ),
               (
                   'buildPython("C:/Python311/python.exe")',
@@ -225,20 +209,12 @@ jobs:
           ]
 
           for old, new in replacements:
-              if old in text:
+              if old not in text:
+                  if new not in text:
+                      raise SystemExit(f"Expected plugin configuration not found: {old}")
+              else:
                   text = text.replace(old, new, 1)
-              elif new not in text:
-                  raise SystemExit(f"Missing expected plugin configuration: {old}")
 
-          # Add the Maven mirror to the plugin repositories.
-          mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }'
-
-          text = text.replace(
-              "        mavenCentral()",
-              f"        {mirror}\n        mavenCentral()"
-          )
-
-          # Replace Chaquopy's existing pip block.
           match = re.search(
               r"(?ms)^([ \t]*)pip\s*\{.*?^\1\}",
               text
@@ -249,19 +225,19 @@ jobs:
 
           indent = match.group(1)
 
-          pip_block = (
+          replacement = (
               f'{indent}pip {{\n'
               f'{indent}    install("-r", "requirements.txt")\n'
               f'{indent}}}'
           )
 
-          text = text[:match.start()] + pip_block + text[match.end():]
+          text = text[:match.start()] + replacement + text[match.end():]
 
           path.write_text(text, encoding="utf-8")
-          print("yt_flutter_musicapi patched successfully.")
+          print("yt_flutter_musicapi patched successfully")
           PY
 
-          echo "----- Plugin configuration -----"
+          echo "----- yt_flutter_musicapi configuration -----"
 
           grep -nE \
             'kotlin_version|gradle:8.9.1|buildPython|abiFilters|pip \{|install\(' \
@@ -270,7 +246,7 @@ jobs:
       - name: Build arm64 release APK
         run: flutter build apk --release --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
 
-      - name: Verify APK
+      - name: Verify APK and architecture
         shell: bash
         run: |
           set -euo pipefail
@@ -278,26 +254,26 @@ jobs:
           APK="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
 
           if [[ ! -f "$APK" ]]; then
-            echo "::error::APK was not generated"
+            echo "::error::Expected APK was not created"
             exit 1
           fi
 
           unzip -Z1 "$APK" > apk_contents.txt
 
           if ! grep -q '^lib/arm64-v8a/' apk_contents.txt; then
-            echo "::error::arm64 libraries are missing"
+            echo "::error::APK does not contain arm64 libraries"
             exit 1
           fi
 
           if grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/' apk_contents.txt; then
-            echo "::error::APK contains an unwanted architecture"
+            echo "::error::APK contains unwanted architectures"
             exit 1
           fi
 
-          echo "APK successfully verified:"
+          echo "APK verified successfully"
           ls -lh "$APK"
 
-      - name: Upload APK
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
           name: glass-music-apk-arm64
