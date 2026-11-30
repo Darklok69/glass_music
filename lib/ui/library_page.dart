@@ -126,14 +126,14 @@ class LibraryPage extends StatelessWidget {
     );
   }
 
-  Widget _sectionHeader(String title, {Widget? trailing}) => Row(
+  Widget _sectionHeader(String title, {Object? trailing}) => Row(
         children: <Widget>[
           Expanded(
             child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           ),
           if (trailing is String)
             Text(trailing, style: const TextStyle(color: GlassColors.muted, fontSize: 12))
-          else if (trailing != null)
+          else if (trailing is Widget)
             trailing,
         ],
       );
