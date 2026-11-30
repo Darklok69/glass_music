@@ -40,7 +40,31 @@ jobs:
           flutter --version
           flutter doctor -v
 
+      
       - name: Accept Android licenses and install API 36
+        shell: bash
+        run: |
+          accept_licenses() {
+            set +e
+            yes 2>/dev/null | "$@"
+            local command_status=${PIPESTATUS[1]}
+            set -e
+            return "$command_status"
+          }
+
+          accept_licenses flutter doctor --android-licenses
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          test -x "$SDKMANAGER"
+
+          accept_licenses "$SDKMANAGER" --licenses
+
+          "$SDKMANAGER" --install "platforms;android-36"
+
         shell: bash
         run: |
           yes | flutter doctor --android-licenses
