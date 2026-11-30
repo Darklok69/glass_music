@@ -245,8 +245,23 @@ jobs:
             'kotlin_version|gradle:8.9.1|buildPython|abiFilters|pip \{|install\(' \
             "$YT_BUILD"
 
-      - name: Build arm64 release APK
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
+      - name: Show effective Android Gradle configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "----- android/gradle.properties -----"
+          cat android/gradle.properties
+          echo "----- evaluation-order references -----"
+          if grep -RniE 'evaluationDependsOn|afterEvaluate|org\.gradle\.parallel' android --include='*.gradle' --include='*.properties'; then
+            true
+          else
+            echo "No custom evaluation hooks or parallel setting found"
+          fi
+          echo "----- Android plugin versions -----"
+          grep -nE 'com\.android\.application|kotlin-android|flutter-gradle-plugin' android/settings.gradle android/app/build.gradle
+
+      - name: Build arm64 release APK (verbose diagnostics)
+        run: flutter build apk --release --verbose --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
 
       - name: Verify APK and architecture
         shell: bash
