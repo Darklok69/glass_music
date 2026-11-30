@@ -117,9 +117,10 @@ jobs:
           echo "----- Patched file_picker Android SDK settings -----"
           grep -nE 'compileSdk|minSdk|targetSdk|ndkVersion' "$FILE_PICKER_BUILD"
 
-          if grep -qF 'flutter.' "$FILE_PICKER_BUILD"; then
-            echo "::error::Unpatched Flutter Gradle extension reference remains in file_picker"
-            grep -nF 'flutter.' "$FILE_PICKER_BUILD"
+          # Check only Gradle property references, not package names such as
+          # com.mr.flutter.plugin.filepicker, which legitimately contain "flutter.".
+          if grep -nE 'flutter\\.(compileSdkVersion|minSdkVersion|targetSdkVersion|ndkVersion)\\b' "$FILE_PICKER_BUILD"; then
+            echo "::error::Unpatched Flutter Gradle SDK property remains in file_picker"
             exit 1
           fi
 
