@@ -45,7 +45,7 @@ dependencies:
   advanced_music_player: ^0.0.2
 
   # Frosted "liquid glass" widgets (blur/translucency) for the UI.
-  liquid_glass_widgets: ^0.18.4
+  liquid_glass_widgets: 0.18.4
 
   # App documents directory - cached thumbnails, downloaded tracks.
   # (2.1.4 is the newest line that still supports Dart 3.5 / Flutter 3.24.)

@@ -1,25 +1,13 @@
-// glass_music/android/build.gradle — project-level (root) Gradle build file.
-//
-// Target profile:
-//   - minSdk 24 (Android 7.0) — configured in android/app/build.gradle
-//   - Target device: Redmi Note 11, arm64-v8a
-//   - MIUI 13 background playback: see docs/MIUI-GUIDE.md
-//
-// Keep the AGP and Kotlin versions here in sync with the plugins declared in
-// android/settings.gradle.
-
 buildscript {
-    ext.kotlin_version = '2.1.0' // Kotlin 2.x — bump together with settings.gradle
+    ext.kotlin_version = '2.2.0'
+
     repositories {
         google()
         mavenCentral()
     }
+
     dependencies {
-        // Android Gradle Plugin, recent stable 8.7.x line.
-        // Bump deliberately (e.g. 8.7.x -> newer stable) and verify on a real
-        // device — newer AGP versions change manifest-merge and
-        // foreground-service behavior, which matters on MIUI.
-        classpath 'com.android.tools.build:gradle:8.7.3'
+        classpath 'com.android.tools.build:gradle:8.9.1'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
@@ -31,30 +19,16 @@ allprojects {
     }
 }
 
-// Point every module's build output into one shared ../build directory so
-// stale outputs never leak between modules; `gradlew clean` (task below)
-// deletes it.
 rootProject.buildDir = '../build'
+
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+
+subprojects {
     project.evaluationDependsOn(':app')
 }
 
-// Keep it simple — namespace fallback only.
-// With AGP 8+ each module declares `namespace` in its own build.gradle
-// (see android/app/build.gradle) and the manifest stays package-less.
-// This afterEvaluate hook is only a safety net for legacy subprojects that
-// still rely on the old manifest `package` attribute; if a build ever fails
-// with "Namespace not specified", set it here from that module's manifest.
-subprojects {
-    afterEvaluate { subproject ->
-        // if (subproject.plugins.hasPlugin('com.android.application') ||
-        //     subproject.plugins.hasPlugin('com.android.library')) {
-        //     subproject.android.namespace = '<that module manifest package>'
-        // }
-    }
-}
-
-tasks.register('clean', Delete) {
+tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }

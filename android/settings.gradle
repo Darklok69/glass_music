@@ -1,16 +1,4 @@
-// glass_music/android/settings.gradle
-//
-// Target profile:
-//   - minSdk 24 (Android 7.0) — set in android/app/build.gradle
-//   - Target device: Redmi Note 11, arm64-v8a
-//   - MIUI 13 background playback: see docs/MIUI-GUIDE.md
-//
-// Keep the AGP / Kotlin plugin versions below in sync with the buildscript
-// block in android/build.gradle.
-
 pluginManagement {
-    // Resolve the Flutter SDK path from local.properties (written by
-    // `flutter create` / `flutter run`).
     def flutterSdkPath = {
         def properties = new Properties()
         file("local.properties").withInputStream { properties.load(it) }
@@ -19,8 +7,6 @@ pluginManagement {
         return flutterSdkPath
     }()
 
-    // Make the Flutter Gradle plugin (dev.flutter.flutter-gradle-plugin)
-    // available to all modules.
     includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
 
     repositories {
@@ -31,19 +17,9 @@ pluginManagement {
 }
 
 plugins {
-    id "dev.flutter.flutter-gradle-plugin" version "1.0.0" apply false
-    id "com.android.application" version "8.7.3" apply false      // AGP 8.7.x — bump with build.gradle
-    id "org.jetbrains.kotlin.android" version "2.1.0" apply false // Kotlin 2.x — bump with build.gradle
-}
-
-dependencyResolutionManagement {
-    // Repositories are also declared in the root build.gradle allprojects
-    // block as a fallback for legacy plugin flows; the ones below are
-    // authoritative for dependency resolution.
-    repositories {
-        google()
-        mavenCentral()
-    }
+    id "dev.flutter.flutter-plugin-loader" version "1.0.0"
+    id "com.android.application" version "8.9.1" apply false
+    id "org.jetbrains.kotlin.android" version "2.2.0" apply false
 }
 
 include ":app"

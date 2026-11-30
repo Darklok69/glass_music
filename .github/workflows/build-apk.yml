@@ -1,98 +1,157 @@
+
 name: Build Glass Music APK
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
   build:
-    name: Build Release APK (arm64-v8a)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    env:
-      JAVA_VERSION: '17'
-      FLUTTER_CHANNEL: 'stable'
-      FLUTTER_VERSION: '3.24.5'  # pinned stable with Dart 3.5+
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: ${{ env.JAVA_VERSION }}
-          cache: 'gradle'
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Python for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: ${{ env.FLUTTER_CHANNEL }}
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: '3.24.5'
+          channel: stable
           cache: true
 
-      - name: Verify Flutter installation
-        run: flutter doctor -v
-
-      - name: Accept Android licenses
-        run: yes | flutter doctor --android-licenses
-        
-      - name: Patch yt_flutter_musicapi plugin with pinned Python dependencies
+      - name: Check build environment
         run: |
-          PLUGIN_DIR=$(find "$HOME/.pub-cache" -type d -path '*yt_flutter_musicapi-*/android' 2>/dev/null | head -n 1)
-          if [ -n "$PLUGIN_DIR" ]; then
-            echo "Found plugin at: $PLUGIN_DIR"
-            printf 'yt-dlp==2026.11.23\nytmusicapi==1.12.4\n' > "$PLUGIN_DIR/requirements.txt"
-            sed -i '/pip {/,/}/c\
-            pip {\
-                options "-r", "requirements.txt"\
-            }' "$PLUGIN_DIR/build.gradle"
-            echo "Patched plugin build.gradle and created requirements.txt"
-          else
-            echo "WARNING: yt_flutter_musicapi plugin not found in pub cache"
+          java -version
+          python3.11 --version
+          flutter --version
+          flutter doctor -v
+
+      - name: Accept Android licenses and install API 36
+        shell: bash
+        run: |
+          yes | flutter doctor --android-licenses
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           fi
+
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "platforms;android-36"
 
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Build Release APK
+      - name: Patch Android dependencies for CI
+        shell: bash
         run: |
-          flutter build apk --release \
-            --target-platform android-arm64 \
-            --split-per-abi \
-            --no-tree-shake-icons
+          set -euo pipefail
 
-      - name: Verify APK
-        run: |
-          APK_PATH="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
-          if [ -f "$APK_PATH" ]; then
-            echo "APK built successfully: $APK_PATH"
-            ls -lh "$APK_PATH"
-            # Quick sanity check
-            unzip -l "$APK_PATH" | head -20
-          else
-            echo "ERROR: APK not found at $APK_PATH"
-            find build -name "*.apk" 2>/dev/null
+          # Find the Git dependency after flutter pub get.
+          YT_ANDROID="$(find "$HOME/.pub-cache/git" \
+            -type d \
+            -path '*/yt_flutter_musicapi-*/android' \
+            -print -quit)"
+
+          if [ -z "$YT_ANDROID" ]; then
+            echo "::error::yt_flutter_musicapi was not found after flutter pub get"
             exit 1
           fi
 
-      - name: Upload APK as artifact
+          YT_BUILD="$YT_ANDROID/build.gradle"
+          test -f "$YT_BUILD"
+
+          # Fail instead of silently skipping when upstream changes.
+          grep -qF 'pip {' "$YT_BUILD"
+          grep -qF 'C:/Python311/python.exe' "$YT_BUILD"
+          grep -qF 'gradle:8.7.3' "$YT_BUILD"
+
+          # Align plugin versions with the root Android build.
+          sed -i 's#ext.kotlin_version = "2.1.0"#ext.kotlin_version = "2.2.0"#' "$YT_BUILD"
+          sed -i 's#gradle:8.7.3#gradle:8.9.1#' "$YT_BUILD"
+          sed -i 's#buildPython("C:/Python311/python.exe")#buildPython("python3.11")#' "$YT_BUILD"
+
+          # Chaquopy reads this file from the plugin Android directory.
+          printf '%s\n' \
+            'yt-dlp==2026.11.23' \
+            'ytmusicapi==1.12.4' \
+            > "$YT_ANDROID/requirements.txt"
+
+          # Replace the existing pip block with Chaquopy's requirements syntax.
+          sed -i '/pip {/,/^[[:space:]]*}/c\        pip { install("-r", "requirements.txt") }' "$YT_BUILD"
+
+          # Find the hosted advanced_music_player dependency.
+          ADV_ANDROID="$(find "$HOME/.pub-cache/hosted" \
+            -type d \
+            -path '*/advanced_music_player-*/android' \
+            -print -quit)"
+
+          if [ -z "$ADV_ANDROID" ]; then
+            echo "::error::advanced_music_player was not found after flutter pub get"
+            exit 1
+          fi
+
+          ADV_BUILD="$ADV_ANDROID/build.gradle"
+          test -f "$ADV_BUILD"
+
+          # It must be the API 36 / AGP 8.9.1 plugin version.
+          grep -qF 'gradle:8.9.1' "$ADV_BUILD"
+          grep -qF 'compileSdk = 36' "$ADV_BUILD"
+          grep -qF 'ext.kotlin_version = "2.1.0"' "$ADV_BUILD"
+
+          # Align its Kotlin Gradle Plugin.
+          sed -i 's#ext.kotlin_version = "2.1.0"#ext.kotlin_version = "2.2.0"#' "$ADV_BUILD"
+
+          # Verify the actual files which will be built.
+          echo "----- yt_flutter_musicapi -----"
+          grep -nE 'kotlin_version|gradle:8.9.1|buildPython|pip \{|install\(' "$YT_BUILD"
+
+          echo "----- advanced_music_player -----"
+          grep -nE 'kotlin_version|gradle:8.9.1|compileSdk' "$ADV_BUILD"
+
+          grep -qF 'buildPython("python3.11")' "$YT_BUILD"
+          grep -qF 'install("-r", "requirements.txt")' "$YT_BUILD"
+          grep -qF 'ext.kotlin_version = "2.2.0"' "$YT_BUILD"
+          grep -qF 'ext.kotlin_version = "2.2.0"' "$ADV_BUILD"
+
+      - name: Build arm64 release APK
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
+
+      - name: Verify APK and architecture
+        shell: bash
+        run: |
+          APK="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::Expected arm64 APK was not created"
+            exit 1
+          fi
+
+          echo "APK found: $APK"
+
+          if unzip -l "$APK" | grep -E 'lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::APK contains non-arm64 native libraries"
+            exit 1
+          fi
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: glass-music-apk-arm64
           path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          retention-days: 30
-
-      - name: Create Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v1
-        with:
-          files: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          if-no-files-found: error
