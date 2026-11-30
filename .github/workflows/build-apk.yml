@@ -104,50 +104,30 @@ jobs:
 
           echo "Patching: $FILE_PICKER_BUILD"
 
-          python3 - "$FILE_PICKER_BUILD" <<'PY'
-          from pathlib import Path
-          import re
-          import sys
+          # Remove references to Flutter's app-only Gradle extension.
+          # This is a library module, so compile/min/target SDK and NDK
+          # must be explicit values in this Gradle file.
+          sed -i \
+            -e 's/flutter\.compileSdkVersion/36/g' \
+            -e 's/flutter\.minSdkVersion/24/g' \
+            -e 's/flutter\.targetSdkVersion/36/g' \
+            -e 's/flutter\.ndkVersion/"26.3.11579264"/g' \
+            "$FILE_PICKER_BUILD"
 
-          path = Path(sys.argv[1])
-          text = path.read_text(encoding="utf-8")
+          echo "----- Patched file_picker Android SDK settings -----"
+          grep -nE 'compileSdk|minSdk|targetSdk|ndkVersion' "$FILE_PICKER_BUILD"
 
-          substitutions = [
-              (r"\\bflutter\\.compileSdkVersion\\b", "36"),
-              (r"\\bflutter\\.minSdkVersion\\b", "24"),
-              (r"\\bflutter\\.targetSdkVersion\\b", "36"),
-              (r"\\bflutter\\.ndkVersion\\b", '"26.3.11579264"'),
-          ]
-
-          changed = 0
-          for pattern, value in substitutions:
-              text, count = re.subn(pattern, value, text)
-              changed += count
-
-          remaining = sorted(set(re.findall(r"\\bflutter\\.[A-Za-z_]\\w*", text)))
-          if remaining:
-              raise SystemExit(
-                  "Unpatched Flutter Gradle properties remain in file_picker: "
-                  + ", ".join(remaining)
-              )
-
-          if not re.search(r"(?m)^\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?36\\b", text):
-              raise SystemExit(
-                  "file_picker compileSdk was not set to 36; refusing to continue"
-              )
-
-          path.write_text(text, encoding="utf-8")
-
-          print(f"Patched {changed} Flutter Gradle property reference(s).")
-          for number, line in enumerate(text.splitlines(), start=1):
-              if re.search(r"compileSdk|minSdk|targetSdk|ndkVersion", line):
-                  print(f"{number}: {line.strip()}")
-          PY
-
-          if grep -nE 'flutter\\.[A-Za-z_]' "$FILE_PICKER_BUILD"; then
-            echo "::error::Unpatched flutter Gradle property remains"
+          if grep -qF 'flutter.' "$FILE_PICKER_BUILD"; then
+            echo "::error::Unpatched Flutter Gradle extension reference remains in file_picker"
+            grep -nF 'flutter.' "$FILE_PICKER_BUILD"
             exit 1
           fi
+
+          if ! grep -Eq 'compileSdk(Version)?[[:space:]]*=?[[:space:]]*36([[:space:]]|$)' "$FILE_PICKER_BUILD"; then
+            echo "::error::file_picker compileSdk is not 36"
+            exit 1
+          fi
+
       - name: Prepare Android Gradle files and patch yt_flutter_musicapi
         shell: bash
         run: |
