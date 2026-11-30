@@ -1,159 +1,187 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 
-// Plugin declared in pubspec.yaml (git dep: golanpiyush/yt_flutter_musicapi).
-// API verified against the plugin's lib/ source on 2026-11-29:
-//   - YtFlutterMusicapi() is a singleton factory
-//   - initialize({String? proxy, String country = 'US'}) -> Future<YTMusicResponse<void>>
-//   - searchMusic({required String query, int limit, ThumbnailQuality, AudioQuality,
-//       bool includeAudioUrl, ...}) -> Future<YTMusicResponse<List<SearchResult>>>
-//   - SearchResult fields: title, artists, videoId, duration, year, albumArt, audioUrl
+import 'package:flutter/foundation.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi.dart';
-// The plugin's main library only *imports* its models (no re-export), so the
-// SearchResult type must be imported from its model file directly.
-import 'package:yt_flutter_musicapi/models/searchModel.dart';
+import 'package:yt_flutter_musicapi/yt_flutter_musicapi_platform_interface.dart';
 
 import '../models/song.dart';
 
-/// Singleton wrapper around the YtFlutterMusicapi plugin.
+/// The app's only entry point to YouTube Music search and stream resolution.
 ///
-/// All YouTube Music access (search + stream-URL resolution) goes through
-/// here so the rest of the app never touches the plugin directly.
+/// Important: the upstream Android plugin acknowledges initialize() before
+/// its Python/Chaquopy runtime has finished starting. Search therefore retries
+/// the specific "not initialized" response instead of reporting an empty
+/// library. Search also requests metadata only; audio extraction happens for
+/// one selected video ID when the user presses Play.
 class YtMusicService {
   YtMusicService._();
   static final YtMusicService instance = YtMusicService._();
 
   final YtFlutterMusicapi _api = YtFlutterMusicapi();
 
+  Future<void>? _initializeFuture;
   bool _initialized = false;
+  bool _backendReady = false;
 
-  /// Resolved stream URLs are only trusted for ~5 minutes. YouTube expires
-  /// them server-side (usually within a few hours), so after the TTL the entry
-  /// is stale and the URL must be re-fetched — never cached across sessions.
-  static const Duration _streamUrlTtl = Duration(minutes: 5);
+  String? lastError;
+  bool get isInitialized => _initialized;
+  bool get isBackendReady => _backendReady;
 
-  /// videoId -> resolved stream URL + its expiry timestamp.
-  final Map<String, _StreamCacheEntry> _streamUrlCache = {};
+  static const int _readyAttempts = 30;
+  static const Duration _readyRetryDelay = Duration(milliseconds: 800);
 
-  /// Warms up the plugin (it embeds a Python runtime with yt-dlp/ytmusicapi).
-  Future<void> initialize() async {
-    if (_initialized) return;
-    final YTMusicResponse<void> resp =
-        await _api.initialize(proxy: null, country: 'US');
-    if (!resp.success) {
-      debugPrint('YtMusicService.initialize failed: ${resp.error}');
-    }
-    _initialized = true;
+  Future<void> initialize() {
+    if (_initialized) return Future<void>.value();
+    return _initializeFuture ??= _initializeOnce();
   }
 
-  /// Searches YouTube Music, returning up to [limit] songs with audio URLs
-  /// included when the backend provides them.
-  Future<List<Song>> search(String query, {int limit = 15}) async {
-    final String trimmed = query.trim();
-    if (trimmed.isEmpty) return const [];
+  Future<void> _initializeOnce() async {
+    try {
+      final response = await _api.initialize(proxy: null, country: 'US');
+      if (!response.success) {
+        throw StateError(response.error ?? response.message ?? 'YouTube Music initialization failed');
+      }
 
-    final YTMusicResponse<List<SearchResult>> resp = await _api.searchMusic(
-      query: trimmed,
-      limit: limit,
-      audioQuality: AudioQuality.veryHigh,
-      includeAudioUrl: true,
-    );
-
-    if (!resp.success || resp.data == null) {
-      debugPrint('YtMusicService.search: failed for "$trimmed": '
-          '${resp.error ?? resp.message} '
-          '(empty results usually mean outdated yt-dlp/ytmusicapi — '
-          'see docs/dependency-checklist.md)');
-      return const [];
+      // The plugin currently returns success immediately and initializes
+      // Python in the background. This flag means the start request was sent,
+      // not that the backend is already ready.
+      _initialized = true;
+      lastError = null;
+    } catch (error) {
+      _initializeFuture = null;
+      lastError = error.toString();
+      rethrow;
     }
-
-    final List<Song> songs = resp.data!
-        .where((SearchResult r) => r.videoId.isNotEmpty)
-        .map((SearchResult r) => Song(
-              id: r.videoId,
-              title: r.title,
-              artists: r.artists,
-              album: r.year ?? '', // SearchResult carries year, not album
-              thumbnailUrl: r.albumArt ?? '',
-              audioUrl: r.audioUrl,
-            ))
-        .toList(growable: false);
-
-    if (songs.isEmpty) {
-      debugPrint('YtMusicService.search: no results for "$trimmed" '
-          '(usually means yt-dlp/ytmusicapi too old — '
-          'see docs/dependency-checklist.md)');
-    }
-    return songs;
   }
 
-  /// Returns a FRESH stream URL for [song], safe to hand to the player.
-  ///
-  /// Stream URLs captured at search time expire, so this re-resolves before
-  /// every playback. The in-memory cache only avoids hammering the backend
-  /// when resolve is called repeatedly within the ~5-minute TTL (rapid track
-  /// changes, pre-buffering); expired entries are never returned.
+  /// Search metadata only. Stream URL extraction is deferred until playback.
+  Future<List<Song>> search(String query, {int limit = 20}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const <Song>[];
+
+    await initialize();
+    Object? lastFailure;
+
+    for (var attempt = 0; attempt < _readyAttempts; attempt++) {
+      try {
+        final response = await YtFlutterMusicapiPlatform.instance.searchMusic(
+          query: trimmed,
+          limit: limit,
+          thumbQuality: 'VERY_HIGH',
+          audioQuality: 'HIGH',
+          includeAudioUrl: false,
+          includeAlbumArt: true,
+        );
+
+        if (response['success'] == true) {
+          final dynamic rawData = response['data'] ?? response['results'] ?? const [];
+          if (rawData is! List) {
+            throw FormatException('Unexpected YouTube Music response: data was ${rawData.runtimeType}');
+          }
+
+          final songs = rawData
+              .whereType<Map>()
+              .map((item) => Song.fromMap(Map<String, dynamic>.from(item)))
+              .where((song) => song.id.isNotEmpty && song.title.isNotEmpty)
+              .toList(growable: false);
+
+          _backendReady = true;
+          lastError = null;
+          return songs;
+        }
+
+        final message = (response['error'] ?? response['message'] ?? 'YouTube Music search failed').toString();
+        lastFailure = StateError(message);
+
+        if (!_isBackendStarting(message)) {
+          lastError = message;
+          throw StateError(message);
+        }
+      } catch (error) {
+        lastFailure = error;
+        if (!_isBackendStarting(error.toString())) {
+          lastError = error.toString();
+          rethrow;
+        }
+      }
+
+      if (attempt + 1 < _readyAttempts) {
+        await Future<void>.delayed(_readyRetryDelay);
+      }
+    }
+
+    _backendReady = false;
+    lastError = 'YouTube Music is still starting or could not connect. ${lastFailure ?? ''}'.trim();
+    throw StateError(lastError!);
+  }
+
+  /// Resolve audio for this exact YouTube video ID. Never substitute a
+  /// different search result when the original video is unavailable.
   Future<String?> resolveStreamUrl(Song song) async {
-    _pruneExpiredCacheEntries();
-
-    final _StreamCacheEntry? cached = _streamUrlCache[song.id];
-    if (cached != null && !cached.isExpired) {
-      return cached.url; // still inside the TTL — fresh enough to play
+    if (song.id.isEmpty) {
+      throw ArgumentError.value(song.id, 'song.id', 'A YouTube video ID is required');
     }
 
-    // Re-search by "title artist" and pick the entry whose videoId matches.
-    final String query = '${song.title} ${song.artists}'.trim();
-    if (query.isEmpty) {
-      debugPrint('YtMusicService.resolveStreamUrl: '
-          'song "${song.id}" has no title/artist to re-search by');
-      return null;
+    await initialize();
+
+    // If playback starts directly from the saved library after a cold launch,
+    // let the Python backend finish starting before requesting the URL.
+    if (!_backendReady) {
+      final query = '${song.title} ${song.artists}'.trim();
+      if (query.isNotEmpty) {
+        await search(query, limit: 1);
+      }
     }
 
-    final List<Song> results = await search(query, limit: 15);
-    if (results.isEmpty) {
-      debugPrint('YtMusicService.resolveStreamUrl: re-search for "$query" '
-          'returned nothing');
-      return null;
+    Object? fastFailure;
+    try {
+      final fast = await _api.getAudioUrlFast(videoId: song.id);
+      final url = fast.data?.trim();
+      if (fast.success && url != null && url.isNotEmpty) {
+        song.audioUrl = url;
+        lastError = null;
+        return url;
+      }
+      fastFailure = StateError(fast.error ?? fast.message ?? 'Fast stream lookup returned no URL');
+    } catch (error) {
+      fastFailure = error;
     }
 
-    // Prefer the exact videoId match; fall back to the top hit if the id
-    // shifted between searches (re-uploads / different uploads of same song).
-    final Song match = results.firstWhere(
-      (s) => s.id == song.id,
-      orElse: () => results.first,
-    );
+    // The plugin's flexible resolver has a longer timeout and retry/quality
+    // fallbacks. Supplying videoId keeps the request tied to the chosen song.
+    try {
+      final fallback = await _api.getAudioUrlFlexible(
+        videoId: song.id,
+        audioQuality: AudioQuality.high,
+      );
+      final url = fallback.data?.audioUrl?.trim();
+      if (fallback.success && fallback.data?.success == true && url != null && url.isNotEmpty) {
+        song.audioUrl = url;
+        lastError = null;
+        return url;
+      }
 
-    final String? url = match.audioUrl;
-    if (url == null || url.isEmpty) {
-      debugPrint('YtMusicService.resolveStreamUrl: matched videoId '
-          '${match.id} but response carried no audioUrl');
-      return null;
+      final details = fallback.data?.error ??
+          fallback.error ??
+          fallback.data?.message ??
+          fallback.message ??
+          'No audio URL was returned';
+      lastError = 'Stream lookup failed: $details (fast lookup: $fastFailure)';
+      throw StateError(lastError!);
+    } catch (error) {
+      lastError = 'Unable to resolve audio for "${song.title}": $error';
+      rethrow;
     }
-
-    // Cache only for the short TTL — the URL expires server-side regardless.
-    _streamUrlCache[song.id] = _StreamCacheEntry(
-      url: url,
-      expiresAt: DateTime.now().add(_streamUrlTtl),
-    );
-    song.audioUrl = url; // keep the model in sync for the UI
-    return url;
   }
 
-  /// Drops entries whose TTL has elapsed, so the cache can't grow unbounded
-  /// and stale URLs are never handed out.
-  void _pruneExpiredCacheEntries() {
-    _streamUrlCache.removeWhere((_, entry) => entry.isExpired);
+  bool _isBackendStarting(String message) {
+    final text = message.toLowerCase();
+    return text.contains('not initialized') ||
+        text.contains('not initialize') ||
+        text.contains('initializing') ||
+        text.contains('music searcher') ||
+        text.contains('python runtime') ||
+        text.contains('python is not started') ||
+        text.contains('module not loaded');
   }
-}
-
-/// One cached stream URL plus the moment it becomes stale.
-class _StreamCacheEntry {
-  _StreamCacheEntry({required this.url, required this.expiresAt});
-
-  final String url;
-
-  /// After this moment the entry is expired: the URL has likely been revoked
-  /// server-side and must be re-resolved, not reused.
-  final DateTime expiresAt;
-
-  bool get isExpired => DateTime.now().isAfter(expiresAt);
 }
