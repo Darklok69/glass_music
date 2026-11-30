@@ -259,21 +259,24 @@ jobs:
           python_path = Path(sys.argv[1])
           source = python_path.read_text(encoding="utf-8")
 
-          legacy_clients = '''            "extractor_args": {
-                          "youtube": {
-                              "player_client": ["android", "web"],
-                              "player_skip": ["configs"],
-                              "skip": ["translated_subs", "hls"]
-                          }
-                      },
-          '''
+          import re
 
-          if legacy_clients in source:
-              source = source.replace(
-                  legacy_clients,
-                  '''            # Use this yt-dlp release's maintained default player clients.
-          ''',
-                  1,
+          legacy_clients = re.compile(
+              r'(?m)^(?P<indent>[ \\t]*)"extractor_args": \\{\\n'
+              r'[ \\t]*"youtube": \\{\\n'
+              r'[ \\t]*"player_client": \\["android", "web"\\],\\n'
+              r'[ \\t]*"player_skip": \\["configs"\\],\\n'
+              r'[ \\t]*"skip": \\["translated_subs", "hls"\\]\\n'
+              r'[ \\t]*\\}\\n'
+              r'[ \\t]*\\},\\n'
+          )
+          match = legacy_clients.search(source)
+          if match:
+              indent = match.group("indent")
+              source = legacy_clients.sub(
+                  indent + "# Let the installed yt-dlp choose currently supported player clients.\\n",
+                  source,
+                  count=1,
               )
           elif '"player_client": ["android", "web"]' in source:
               raise SystemExit("Found legacy YouTube player clients in an unexpected format")
