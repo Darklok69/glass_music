@@ -137,8 +137,9 @@ class _HomeShellState extends State<HomeShell> {
                   child: GlassPanel(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                     borderRadius: 24,
-                    blur: 16,
-                    opacity: 0.13,
+                    blur: 7,
+                    liveBlur: true,
+                    opacity: 0.12,
                     child: Row(
                       children: <Widget>[
                         _NavItem(

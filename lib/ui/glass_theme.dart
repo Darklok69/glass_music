@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 /// iOS-inspired translucent surfaces, built from cheap gradients and edge
@@ -22,6 +24,7 @@ class GlassPanel extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.borderRadius = kGlassCornerRadius,
     this.blur = 0,
+    this.liveBlur = false,
     this.opacity = kGlassDefaultOpacity,
     this.borderOpacity = 0.24,
   });
@@ -32,6 +35,7 @@ class GlassPanel extends StatelessWidget {
   /// Kept for call-site compatibility. Live blur is intentionally disabled:
   /// stacked BackdropFilters were the main source of scrolling jank.
   final double blur;
+  final bool liveBlur;
   final double borderRadius;
   final double opacity;
   final double borderOpacity;
@@ -42,9 +46,7 @@ class GlassPanel extends StatelessWidget {
     final fill = opacity.clamp(0.06, 0.34).toDouble();
     final edge = borderOpacity.clamp(0.12, 0.48).toDouble();
 
-    return ClipRRect(
-      borderRadius: radius,
-      child: Container(
+    Widget surface = Container(
         decoration: BoxDecoration(
           borderRadius: radius,
           gradient: LinearGradient(
@@ -100,7 +102,20 @@ class GlassPanel extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      );
+
+    // Only the bottom navigation dock opts into a small, clipped live blur.
+    // Large cards and scrolling rows keep the zero-blur path for performance.
+    if (liveBlur) {
+      surface = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: surface,
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: surface,
     );
   }
 }
