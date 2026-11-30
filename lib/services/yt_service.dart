@@ -1,18 +1,19 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi_platform_interface.dart';
 
 import '../models/song.dart';
 
+class _CachedStreamUrl {
+  const _CachedStreamUrl(this.url, this.expiresAt);
+
+  final String url;
+  final DateTime expiresAt;
+}
+
 /// The app's only entry point to YouTube Music search and stream resolution.
-///
-/// Important: the upstream Android plugin acknowledges initialize() before
-/// its Python/Chaquopy runtime has finished starting. Search therefore retries
-/// the specific "not initialized" response instead of reporting an empty
-/// library. Search also requests metadata only; audio extraction happens for
-/// one selected video ID when the user presses Play.
+/// Search stays metadata-only. Stream URLs are resolved in the background,
+/// reused within this app session, and never written to persistent storage.
 class YtMusicService {
   YtMusicService._();
   static final YtMusicService instance = YtMusicService._();
@@ -23,12 +24,17 @@ class YtMusicService {
   bool _initialized = false;
   bool _backendReady = false;
 
+  final Map<String, _CachedStreamUrl> _streamCache = <String, _CachedStreamUrl>{};
+  final Map<String, Future<String?>> _fastRequests = <String, Future<String?>>{};
+
   String? lastError;
   bool get isInitialized => _initialized;
   bool get isBackendReady => _backendReady;
 
   static const int _readyAttempts = 30;
   static const Duration _readyRetryDelay = Duration(milliseconds: 800);
+  static const Duration _streamCacheLifetime = Duration(minutes: 25);
+  static const int _maxCachedStreams = 24;
 
   Future<void> initialize() {
     if (_initialized) return Future<void>.value();
@@ -41,10 +47,8 @@ class YtMusicService {
       if (!response.success) {
         throw StateError(response.error ?? response.message ?? 'YouTube Music initialization failed');
       }
-
-      // The plugin currently returns success immediately and initializes
-      // Python in the background. This flag means the start request was sent,
-      // not that the backend is already ready.
+      // The upstream plugin acknowledges this before Python has finished
+      // starting. _backendReady is set only after a real search succeeds.
       _initialized = true;
       lastError = null;
     } catch (error) {
@@ -54,7 +58,6 @@ class YtMusicService {
     }
   }
 
-  /// Search metadata only. Stream URL extraction is deferred until playback.
   Future<List<Song>> search(String query, {int limit = 20}) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const <Song>[];
@@ -67,7 +70,7 @@ class YtMusicService {
         final response = await YtFlutterMusicapiPlatform.instance.searchMusic(
           query: trimmed,
           limit: limit,
-          thumbQuality: 'VERY_HIGH',
+          thumbQuality: 'HIGH',
           audioQuality: 'HIGH',
           includeAudioUrl: false,
           includeAlbumArt: true,
@@ -92,7 +95,6 @@ class YtMusicService {
 
         final message = (response['error'] ?? response['message'] ?? 'YouTube Music search failed').toString();
         lastFailure = StateError(message);
-
         if (!_isBackendStarting(message)) {
           lastError = message;
           throw StateError(message);
@@ -115,40 +117,58 @@ class YtMusicService {
     throw StateError(lastError!);
   }
 
-  /// Resolve audio for this exact YouTube video ID. Never substitute a
-  /// different search result when the original video is unavailable.
+  /// Start resolving the first visible result while the user is choosing.
+  /// This is deliberately limited to the fast, exact-ID resolver.
+  Future<void> prefetchStreamUrl(Song song) async {
+    if (song.id.isEmpty || !_backendReady || _readCachedUrl(song) != null) return;
+    await _requestFastUrl(song);
+  }
+
   Future<String?> resolveStreamUrl(Song song) async {
     if (song.id.isEmpty) {
       throw ArgumentError.value(song.id, 'song.id', 'A YouTube video ID is required');
     }
 
+    final cached = _readCachedUrl(song);
+    if (cached != null) return cached;
+
     await initialize();
 
-    // If playback starts directly from the saved library after a cold launch,
-    // let the Python backend finish starting before requesting the URL.
-    if (!_backendReady) {
-      final query = '${song.title} ${song.artists}'.trim();
-      if (query.isNotEmpty) {
-        await search(query, limit: 1);
+    // Try the exact video ID first. For a cold Library launch, the plugin may
+    // still be creating its Python searcher; retry that cheap readiness error
+    // briefly before doing any additional metadata request.
+    var fastUrl = await _requestFastUrl(song);
+    if (fastUrl != null) return fastUrl;
+
+    var fastFailure = lastError ?? 'Fast stream lookup returned no URL';
+    if (!_backendReady && _isBackendStarting(fastFailure)) {
+      for (var attempt = 0; attempt < 12; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        fastUrl = await _requestFastUrl(song);
+        if (fastUrl != null) return fastUrl;
+        fastFailure = lastError ?? fastFailure;
+        if (!_isBackendStarting(fastFailure)) break;
+      }
+
+      if (!_backendReady && _isBackendStarting(fastFailure)) {
+        final query = '${song.title} ${song.artists}'.trim();
+        if (query.isNotEmpty) {
+          await search(query, limit: 1);
+          fastUrl = await _requestFastUrl(song);
+          if (fastUrl != null) return fastUrl;
+          fastFailure = lastError ?? fastFailure;
+        }
       }
     }
 
-    Object? fastFailure;
-    try {
-      final fast = await _api.getAudioUrlFast(videoId: song.id);
-      final url = fast.data?.trim();
-      if (fast.success && url != null && url.isNotEmpty) {
-        song.audioUrl = url;
-        lastError = null;
-        return url;
-      }
-      fastFailure = StateError(fast.error ?? fast.message ?? 'Fast stream lookup returned no URL');
-    } catch (error) {
-      fastFailure = error;
+    // Do not turn a timed-out fast lookup into two consecutive long waits.
+    if (fastFailure.toLowerCase().contains('timeout')) {
+      lastError = 'Audio stream lookup timed out. Please try again on a stable connection. $fastFailure';
+      throw StateError(lastError!);
     }
 
-    // The plugin's flexible resolver has a longer timeout and retry/quality
-    // fallbacks. Supplying videoId keeps the request tied to the chosen song.
+    // The flexible extractor is a last resort for formats the fast resolver
+    // cannot handle. It is still tied to the selected video ID.
     try {
       final fallback = await _api.getAudioUrlFlexible(
         videoId: song.id,
@@ -157,6 +177,7 @@ class YtMusicService {
       final url = fallback.data?.audioUrl?.trim();
       if (fallback.success && fallback.data?.success == true && url != null && url.isNotEmpty) {
         song.audioUrl = url;
+        _rememberUrl(song.id, url);
         lastError = null;
         return url;
       }
@@ -171,6 +192,63 @@ class YtMusicService {
     } catch (error) {
       lastError = 'Unable to resolve audio for "${song.title}": $error';
       rethrow;
+    }
+  }
+
+  Future<String?> _requestFastUrl(Song song) {
+    final cached = _readCachedUrl(song);
+    if (cached != null) return Future<String?>.value(cached);
+
+    final existing = _fastRequests[song.id];
+    if (existing != null) return existing;
+
+    late final Future<String?> request;
+    request = _fetchFastUrl(song).whenComplete(() {
+      if (identical(_fastRequests[song.id], request)) {
+        _fastRequests.remove(song.id);
+      }
+    });
+    _fastRequests[song.id] = request;
+    return request;
+  }
+
+  Future<String?> _fetchFastUrl(Song song) async {
+    try {
+      final fast = await _api.getAudioUrlFast(videoId: song.id);
+      final url = fast.data?.trim();
+      if (fast.success && url != null && url.isNotEmpty) {
+        song.audioUrl = url;
+        _rememberUrl(song.id, url);
+        lastError = null;
+        return url;
+      }
+      lastError = fast.error ?? fast.message ?? 'Fast stream lookup returned no URL';
+      return null;
+    } catch (error) {
+      lastError = error.toString();
+      return null;
+    }
+  }
+
+  String? _readCachedUrl(Song song) {
+    final cached = _streamCache[song.id];
+    if (cached == null) return null;
+    if (!cached.expiresAt.isAfter(DateTime.now())) {
+      _streamCache.remove(song.id);
+      return null;
+    }
+    song.audioUrl = cached.url;
+    return cached.url;
+  }
+
+  void _rememberUrl(String videoId, String url) {
+    _streamCache.remove(videoId);
+    _streamCache[videoId] = _CachedStreamUrl(
+      url,
+      DateTime.now().add(_streamCacheLifetime),
+    );
+    while (_streamCache.length > _maxCachedStreams) {
+      _streamCache.remove(_streamCache.keys.first);
     }
   }
 

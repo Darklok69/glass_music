@@ -1,89 +1,124 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
-/// iOS-inspired cool glass palette used throughout Glass Music.
+/// iOS-inspired translucent surfaces, built from cheap gradients and edge
+/// highlights instead of live backdrop blur. This keeps scrolling smooth on
+/// mid-range GPUs while preserving the Liquid Glass look.
 abstract final class GlassColors {
-  static const Color ink = Color(0xFF080D18);
-  static const Color blue = Color(0xFF9CCBFF);
-  static const Color violet = Color(0xFFC5B8FF);
-  static const Color cyan = Color(0xFF9DEBEE);
-  static const Color muted = Color(0xFFB4BECE);
-  static const Color surface = Color(0xFF111827);
+  static const Color ink = Color(0xFF08172B);
+  static const Color blue = Color(0xFFBDEBFF);
+  static const Color violet = Color(0xFFD8CCFF);
+  static const Color cyan = Color(0xFFA8F1F4);
+  static const Color muted = Color(0xFFD2E1F0);
+  static const Color surface = Color(0xFF142B45);
 }
 
 const double kGlassCornerRadius = 24;
-const double kGlassDefaultOpacity = 0.105;
+const double kGlassDefaultOpacity = 0.15;
 
-/// Lightweight frosted surface. Keep blur modest for mid-range Android GPUs.
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     super.key,
     required this.child,
     this.padding = EdgeInsets.zero,
     this.borderRadius = kGlassCornerRadius,
-    this.blur = 13,
+    this.blur = 0,
     this.opacity = kGlassDefaultOpacity,
-    this.borderOpacity = 0.20,
+    this.borderOpacity = 0.24,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final double borderRadius;
+
+  /// Kept for call-site compatibility. Live blur is intentionally disabled:
+  /// stacked BackdropFilters were the main source of scrolling jank.
   final double blur;
+  final double borderRadius;
   final double opacity;
   final double borderOpacity;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(borderRadius);
+    final fill = opacity.clamp(0.06, 0.34).toDouble();
+    final edge = borderOpacity.clamp(0.12, 0.48).toDouble();
+
     return ClipRRect(
       borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[
-                Colors.white.withOpacity(opacity + 0.055),
-                Colors.white.withOpacity(opacity * 0.52),
-                const Color(0xFF9EBBFF).withOpacity(0.035),
-              ],
-            ),
-            border: Border.all(
-              color: Colors.white.withOpacity(borderOpacity),
-              width: 0.9,
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withOpacity(0.16),
-                blurRadius: 22,
-                offset: const Offset(0, 10),
-              ),
-              BoxShadow(
-                color: Colors.white.withOpacity(0.035),
-                blurRadius: 1,
-                spreadRadius: 0.5,
-              ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              Colors.white.withOpacity(fill + 0.15),
+              Colors.white.withOpacity(fill * 0.78),
+              const Color(0xFF72CFFF).withOpacity(fill * 0.62),
             ],
+            stops: const <double>[0, 0.52, 1],
           ),
-          child: child,
+          border: Border.all(
+            color: Colors.white.withOpacity(edge),
+            width: 1,
+          ),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: const Color(0xFF020817).withOpacity(0.24),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+            BoxShadow(
+              color: const Color(0xFF9BE5FF).withOpacity(0.08),
+              blurRadius: 8,
+              offset: const Offset(0, -1),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[
+                        Colors.white.withOpacity(0.19),
+                        Colors.white.withOpacity(0.035),
+                        Colors.transparent,
+                      ],
+                      stops: const <double>[0, 0.24, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: padding,
+              child: child,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Fallback decoration for small elements that do not need a blur layer.
+/// Small surfaces that do not need the full glass panel treatment.
 BoxDecoration glassDecoration({double opacity = kGlassDefaultOpacity}) {
   return BoxDecoration(
-    color: Colors.white.withOpacity(opacity),
+    gradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[
+        Colors.white.withOpacity(opacity + 0.10),
+        Colors.white.withOpacity(opacity * 0.8),
+        const Color(0xFF7BCFFF).withOpacity(opacity * 0.55),
+      ],
+    ),
     borderRadius: BorderRadius.circular(kGlassCornerRadius),
-    border: Border.all(color: Colors.white.withOpacity(0.20)),
+    border: Border.all(color: Colors.white.withOpacity(0.25)),
   );
 }
 
@@ -106,8 +141,8 @@ ThemeData buildGlassTheme() {
       elevation: 0,
       centerTitle: false,
     ),
-    dividerColor: Colors.white.withOpacity(0.10),
-    splashColor: GlassColors.blue.withOpacity(0.08),
-    highlightColor: Colors.white.withOpacity(0.035),
+    dividerColor: Colors.white.withOpacity(0.12),
+    splashColor: GlassColors.blue.withOpacity(0.10),
+    highlightColor: Colors.white.withOpacity(0.045),
   );
 }

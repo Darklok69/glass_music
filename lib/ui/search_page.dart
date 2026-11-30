@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/song.dart';
@@ -38,12 +40,17 @@ class _SearchPageState extends State<SearchPage> {
     });
 
     try {
-      final results = await YtMusicService.instance.search(query, limit: 25);
+      final results = await YtMusicService.instance.search(query, limit: 20);
       if (!mounted) return;
       setState(() {
         _results = results;
         _loading = false;
       });
+      // Prepare the top result while the user is browsing. If they tap it,
+      // playback can reuse the already-resolved stream URL.
+      if (results.isNotEmpty) {
+        unawaited(YtMusicService.instance.prefetchStreamUrl(results.first));
+      }
     } catch (error, stack) {
       debugPrint('SearchPage: search failed: $error\n$stack');
       if (!mounted) return;

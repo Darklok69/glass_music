@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../models/song.dart';
 import '../services/download_service.dart';
 import '../services/library_service.dart';
 import '../services/player_service.dart';
@@ -20,6 +19,16 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+  final List<bool> _visitedTabs = <bool>[true, false, false];
+
+  void _selectTab(int tab) {
+    if (tab < 0 || tab >= _visitedTabs.length) return;
+    if (_tab == tab && _visitedTabs[tab]) return;
+    setState(() {
+      _tab = tab;
+      _visitedTabs[tab] = true;
+    });
+  }
 
   void _openDownloads() {
     Navigator.of(context).push(
@@ -41,16 +50,23 @@ class _HomeShellState extends State<HomeShell> {
       body: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Image.asset('assets/wallpaper.png', fit: BoxFit.cover),
+          RepaintBoundary(
+            child: Image.asset(
+              'assets/wallpaper.png',
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.low,
+              gaplessPlayback: true,
+            ),
+          ),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: <Color>[
-                  Color(0xB3080D18),
-                  Color(0x76080D18),
-                  Color(0xDD080D18),
+                  Color(0x22051D3A),
+                  Color(0x180D4774),
+                  Color(0x9B07162B),
                 ],
               ),
             ),
@@ -106,12 +122,12 @@ class _HomeShellState extends State<HomeShell> {
                     index: _tab,
                     children: <Widget>[
                       HomeTab(
-                        onSearch: () => setState(() => _tab = 1),
-                        onOpenLibrary: () => setState(() => _tab = 2),
+                        onSearch: () => _selectTab(1),
+                        onOpenLibrary: () => _selectTab(2),
                         onOpenDownloads: _openDownloads,
                       ),
-                      const SearchPage(),
-                      LibraryPage(onOpenDownloads: _openDownloads),
+                      _visitedTabs[1] ? const SearchPage() : const SizedBox.shrink(),
+                      _visitedTabs[2] ? LibraryPage(onOpenDownloads: _openDownloads) : const SizedBox.shrink(),
                     ],
                   ),
                 ),
@@ -129,19 +145,19 @@ class _HomeShellState extends State<HomeShell> {
                           icon: Icons.home_rounded,
                           label: 'Home',
                           selected: _tab == 0,
-                          onTap: () => setState(() => _tab = 0),
+                          onTap: () => _selectTab(0),
                         ),
                         _NavItem(
                           icon: Icons.search_rounded,
                           label: 'Search',
                           selected: _tab == 1,
-                          onTap: () => setState(() => _tab = 1),
+                          onTap: () => _selectTab(1),
                         ),
                         _NavItem(
                           icon: Icons.library_music_rounded,
                           label: 'Library',
                           selected: _tab == 2,
-                          onTap: () => setState(() => _tab = 2),
+                          onTap: () => _selectTab(2),
                         ),
                       ],
                     ),

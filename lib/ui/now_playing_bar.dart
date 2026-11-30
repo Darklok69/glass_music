@@ -39,7 +39,10 @@ class NowPlayingBar extends StatelessWidget {
                         : Image.network(
                             song.thumbnailUrl,
                             fit: BoxFit.cover,
-                            cacheWidth: 140,
+                            cacheWidth: 112,
+                            cacheHeight: 112,
+                            filterQuality: FilterQuality.low,
+                            gaplessPlayback: true,
                             errorBuilder: (_, __, ___) => _artPlaceholder(),
                           ),
                   ),

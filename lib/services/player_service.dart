@@ -7,6 +7,8 @@
 // UI reads [state] (a ValueNotifier) to reflect playback status and calls
 // [playSong] / [toggle] / [seek] / [next] / [previous].
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:advanced_music_player/advanced_music_player.dart';
@@ -58,15 +60,25 @@ class PlayerService {
   final AdvancedMusicPlayer _player = AdvancedMusicPlayer();
 
   bool _initialized = false;
+  Future<void>? _initializeFuture;
 
-  /// One-time setup. Called from main() inside its own try/catch.
-  Future<void> initialize() async {
-    if (_initialized) return;
-    // advanced_music_player requires initialize() before any transport call.
-    await _player.initialize();
-    _initialized = true;
-    state.value = PlayerState.stopped;
-    debugPrint('PlayerService: initialized');
+  /// Shared one-time setup. Playback also awaits this in case the user taps
+  /// before background app initialization has completed.
+  Future<void> initialize() {
+    if (_initialized) return Future<void>.value();
+    return _initializeFuture ??= _initializeOnce();
+  }
+
+  Future<void> _initializeOnce() async {
+    try {
+      await _player.initialize();
+      _initialized = true;
+      state.value = PlayerState.stopped;
+      debugPrint('PlayerService: initialized');
+    } catch (_) {
+      _initializeFuture = null;
+      rethrow;
+    }
   }
 
   /// Enqueues [song] at the end of the queue and starts playing it.
@@ -155,6 +167,8 @@ class PlayerService {
     _currentIndex = index;
     state.value = PlayerState.loading;
     try {
+      await initialize();
+
       // Offline first: if this song was downloaded, play the local file and
       // skip the network entirely.
       final String? localPath = DownloadService.instance.localPathFor(song);
@@ -179,6 +193,16 @@ class PlayerService {
 
       lastError = null;
       state.value = PlayerState.playing;
+
+      // Prepare the next queued track while this one is playing.
+      final nextIndex = _currentIndex + 1;
+      if (nextIndex < _queue.length) {
+        final nextSong = _queue[nextIndex];
+        if (DownloadService.instance.localPathFor(nextSong) == null) {
+          unawaited(YtMusicService.instance.prefetchStreamUrl(nextSong));
+        }
+      }
+
       try {
         await LibraryService.instance.recordPlayed(song);
       } catch (libraryError) {

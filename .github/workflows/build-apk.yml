@@ -276,10 +276,10 @@ jobs:
 
           fast_method = source[start:end]
           replacements = {
-              '"socket_timeout": 5,': '"socket_timeout": 30,',
-              '"retries": 0,': '"retries": 2,',
-              '"fragment_retries": 0,': '"fragment_retries": 2,',
-              '"extractor_retries": 0,': '"extractor_retries": 2,',
+              '"socket_timeout": 5,': '"socket_timeout": 15,',
+              '"retries": 0,': '"retries": 1,',
+              '"fragment_retries": 0,': '"fragment_retries": 1,',
+              '"extractor_retries": 0,': '"extractor_retries": 1,',
           }
           for old, new in replacements.items():
               if old not in fast_method:
@@ -301,16 +301,31 @@ jobs:
           if "future.get(4, java.util.concurrent.TimeUnit.SECONDS)" not in handler:
               raise SystemExit("Expected four-second Python future timeout was not found")
 
-          handler = handler.replace("withTimeout(5000L)", "withTimeout(60000L)", 1)
+          handler = handler.replace("withTimeout(5000L)", "withTimeout(25000L)", 1)
           handler = handler.replace(
               "future.get(4, java.util.concurrent.TimeUnit.SECONDS)",
-              "future.get(55, java.util.concurrent.TimeUnit.SECONDS)",
+              "future.get(22, java.util.concurrent.TimeUnit.SECONDS)",
               1,
           )
           kotlin = kotlin[:start] + handler + kotlin[end:]
+
+          # Keep the optional flexible fallback bounded as well. A timed-out
+          # fast lookup is surfaced to Flutter without waiting through another
+          # full minute-long extraction attempt.
+          flexible_start = kotlin.find("private fun handleGetAudioUrlFlexible")
+          flexible_end = kotlin.find("private fun handleGetAudioUrlFast", flexible_start)
+          if flexible_start < 0 or flexible_end < 0:
+              raise SystemExit("Could not locate Kotlin flexible audio URL handler")
+          flexible = kotlin[flexible_start:flexible_end]
+          if "withTimeout(60_000)" in flexible:
+              flexible = flexible.replace("withTimeout(60_000)", "withTimeout(30000L)", 1)
+          elif "withTimeout(30000L)" not in flexible:
+              raise SystemExit("Expected flexible resolver timeout was not found")
+          kotlin = kotlin[:flexible_start] + flexible + kotlin[flexible_end:]
+
           kotlin_path.write_text(kotlin, encoding="utf-8")
 
-          print("Patched yt-dlp client selection and direct-ID stream timeouts")
+          print("Patched yt-dlp clients and bounded exact-ID stream timeouts")
           PY
 
           echo "----- yt_flutter_musicapi configuration -----"

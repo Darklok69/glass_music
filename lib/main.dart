@@ -1,6 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'services/download_service.dart';
 import 'services/library_service.dart';
@@ -9,48 +10,38 @@ import 'services/yt_service.dart';
 import 'ui/glass_theme.dart';
 import 'ui/home_shell.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  try {
-    await LiquidGlassWidgets.initialize();
-  } catch (error, stack) {
-    debugPrint('Liquid glass initialization failed: $error\n$stack');
-  }
+  // Bound decoded image memory for devices with limited RAM.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 160;
+  imageCache.maximumSizeBytes = 36 * 1024 * 1024;
 
-  // The YouTube plugin acknowledges this call before its Python runtime is
-  // fully ready. YtMusicService handles that asynchronous startup safely
-  // when the first search or playback request is made.
-  try {
-    await YtMusicService.instance.initialize();
-  } catch (error, stack) {
-    debugPrint('YouTube Music initialization request failed: $error\n$stack');
-  }
+  // Render the first frame immediately. Native/Python service startup runs
+  // alongside the UI instead of holding the splash screen open.
+  runApp(const GlassMusicApp());
+  unawaited(_initializeServices());
+}
 
-  try {
-    await PlayerService.instance.initialize();
-  } catch (error, stack) {
-    debugPrint('Player initialization failed: $error\n$stack');
-  }
+Future<void> _initializeServices() async {
+  await Future.wait<void>(<Future<void>>[
+    _safeInitialize('YouTube Music', YtMusicService.instance.initialize),
+    _safeInitialize('Player', PlayerService.instance.initialize),
+    _safeInitialize('Downloads', DownloadService.instance.initialize),
+    _safeInitialize('Library', LibraryService.instance.initialize),
+  ]);
+}
 
+Future<void> _safeInitialize(
+  String name,
+  Future<void> Function() initialize,
+) async {
   try {
-    await DownloadService.instance.initialize();
+    await initialize();
   } catch (error, stack) {
-    debugPrint('Download library initialization failed: $error\n$stack');
+    debugPrint('$name initialization failed: $error\n$stack');
   }
-
-  try {
-    await LibraryService.instance.initialize();
-  } catch (error, stack) {
-    debugPrint('Music library initialization failed: $error\n$stack');
-  }
-
-  runApp(
-    LiquidGlassWidgets.wrap(
-      child: const GlassMusicApp(),
-      adaptiveQuality: true,
-    ),
-  );
 }
 
 class GlassMusicApp extends StatelessWidget {

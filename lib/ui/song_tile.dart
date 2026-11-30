@@ -39,7 +39,10 @@ class SongTile extends StatelessWidget {
                   : Image.network(
                       song.thumbnailUrl,
                       fit: BoxFit.cover,
-                      cacheWidth: 180,
+                      cacheWidth: dense ? 112 : 144,
+                      cacheHeight: dense ? 112 : 144,
+                      filterQuality: FilterQuality.low,
+                      gaplessPlayback: true,
                       errorBuilder: (_, __, ___) => _placeholder(),
                     ),
             ),
