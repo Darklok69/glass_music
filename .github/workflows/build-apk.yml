@@ -7,151 +7,230 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build arm64 release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Python for Chaquopy
+      - name: Set up Python 3.11 for Chaquopy
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Setup Flutter
+      - name: Set up Flutter 3.24.5
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.5'
           channel: stable
           cache: true
 
-      - name: Check build environment
-        run: |
-          java -version
-          python3.11 --version
-          flutter --version
-          flutter doctor -v
-
-      
-      - name: Accept Android licenses and install API 36
+      - name: Check tool versions
         shell: bash
         run: |
+          java -version
+          python3 --version
+          flutter --version
+
+      - name: Accept Android SDK licenses and install API 36
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+
+          if [[ -z "$SDKMANAGER" ]]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::Android sdkmanager was not found under $SDK_ROOT"
+            exit 1
+          fi
+
           accept_licenses() {
             set +e
+            set +o pipefail
             yes 2>/dev/null | "$@"
             local command_status=${PIPESTATUS[1]}
             set -e
+            set -o pipefail
             return "$command_status"
           }
-
-          accept_licenses flutter doctor --android-licenses
-
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          fi
-
-          test -x "$SDKMANAGER"
 
           accept_licenses "$SDKMANAGER" --licenses
 
           "$SDKMANAGER" --install "platforms;android-36"
 
-        shell: bash
-        run: |
-          yes | flutter doctor --android-licenses
-
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          fi
-
-          test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses
-          "$SDKMANAGER" --install "platforms;android-36"
-
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Patch Android dependencies for CI
+      - name: Prepare Android Gradle files and patch yt_flutter_musicapi for CI
         shell: bash
         run: |
           set -euo pipefail
 
-          # Find the Git dependency after flutter pub get.
-          YT_ANDROID="$(find "$HOME/.pub-cache/git" \
-            -type d \
-            -path '*/yt_flutter_musicapi-*/android' \
-            -print -quit)"
+          # Use Flutter's Plugin DSL configuration.
+          # Remove legacy root buildscript classpaths to avoid
+          # declaring the Android and Kotlin plugins twice.
 
-          if [ -z "$YT_ANDROID" ]; then
-            echo "::error::yt_flutter_musicapi was not found after flutter pub get"
+          cat > android/build.gradle <<'GRADLE'
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.buildDir = '../build'
+
+          subprojects {
+              project.buildDir = "${rootProject.buildDir}/${project.name}"
+          }
+
+          subprojects {
+              project.evaluationDependsOn(':app')
+          }
+
+          tasks.register("clean", Delete) {
+              delete rootProject.buildDir
+          }
+          GRADLE
+
+          # AGP 8.9.1 requires Gradle 8.11.1.
+          # The repository currently tracks Gradle 8.9.
+
+          WRAPPER_FILE="android/gradle/wrapper/gradle-wrapper.properties"
+
+          test -f "$WRAPPER_FILE"
+
+          sed -i -E \
+            's#gradle-[0-9]+(\.[0-9]+)+-all\.zip#gradle-8.11.1-all.zip#' \
+            "$WRAPPER_FILE"
+
+          grep -qF 'gradle-8.11.1-all.zip' "$WRAPPER_FILE"
+
+          # Locate the actual Git dependency in the Pub cache.
+
+          PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}"
+
+          YT_BUILD="$(find "$PUB_CACHE/git" \
+            -type f \
+            -path '*/android/build.gradle' \
+            -exec grep -lF 'com.golanpiyush.yt_flutter_musicapi' {} + \
+            2>/dev/null | head -n 1 || true)"
+
+          if [[ -z "$YT_BUILD" ]]; then
+            echo "::error::yt_flutter_musicapi Android build.gradle was not found"
             exit 1
           fi
 
-          YT_BUILD="$YT_ANDROID/build.gradle"
+          YT_ANDROID="${YT_BUILD%/build.gradle}"
+
           test -f "$YT_BUILD"
 
-          # Fail instead of silently skipping when upstream changes.
-          grep -qF 'pip {' "$YT_BUILD"
-          grep -qF 'C:/Python311/python.exe' "$YT_BUILD"
-          grep -qF 'gradle:8.7.3' "$YT_BUILD"
+          # Pin Python dependencies.
 
-          # Align plugin versions with the root Android build.
-          sed -i 's#ext.kotlin_version = "2.1.0"#ext.kotlin_version = "2.2.0"#' "$YT_BUILD"
-          sed -i 's#gradle:8.7.3#gradle:8.9.1#' "$YT_BUILD"
-          sed -i 's#buildPython("C:/Python311/python.exe")#buildPython("python3.11")#' "$YT_BUILD"
-
-          # Chaquopy reads this file from the plugin Android directory.
           printf '%s\n' \
             'yt-dlp==2026.11.23' \
             'ytmusicapi==1.12.4' \
             > "$YT_ANDROID/requirements.txt"
 
-          # Replace the existing pip block with Chaquopy's requirements syntax.
-          sed -i '/pip {/,/^[[:space:]]*}/c\        pip { install("-r", "requirements.txt") }' "$YT_BUILD"
+          # Patch the upstream Android build.gradle.
+          # Stop if its expected structure has changed.
 
-          # Find the hosted advanced_music_player dependency.
-          ADV_ANDROID="$(find "$HOME/.pub-cache/hosted" \
-            -type d \
-            -path '*/advanced_music_player-*/android' \
-            -print -quit)"
+          python3 - "$YT_BUILD" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
 
-          if [ -z "$ADV_ANDROID" ]; then
-            echo "::error::advanced_music_player was not found after flutter pub get"
-            exit 1
-          fi
+          gradle_file = Path(sys.argv[1])
+          text = gradle_file.read_text(encoding="utf-8")
 
-          ADV_BUILD="$ADV_ANDROID/build.gradle"
-          test -f "$ADV_BUILD"
+          replacements = [
+              (
+                  'ext.kotlin_version = "2.1.0"',
+                  'ext.kotlin_version = "2.2.0"'
+              ),
+              (
+                  'classpath("com.android.tools.build:gradle:8.7.3")',
+                  'classpath("com.android.tools.build:gradle:8.9.1")'
+              ),
+              (
+                  'buildPython("C:/Python311/python.exe")',
+                  'buildPython("python3")'
+              ),
+              (
+                  "abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'",
+                  "abiFilters 'arm64-v8a'"
+              ),
+          ]
 
-          # It must be the API 36 / AGP 8.9.1 plugin version.
-          grep -qF 'gradle:8.9.1' "$ADV_BUILD"
-          grep -qF 'compileSdk = 36' "$ADV_BUILD"
-          grep -qF 'ext.kotlin_version = "2.1.0"' "$ADV_BUILD"
+          for old, new in replacements:
+              if old not in text:
+                  raise SystemExit(
+                      f"Expected plugin Gradle text was not found: {old}"
+                  )
+              text = text.replace(old, new, 1)
 
-          # Align its Kotlin Gradle Plugin.
-          sed -i 's#ext.kotlin_version = "2.1.0"#ext.kotlin_version = "2.2.0"#' "$ADV_BUILD"
+          # Replace the existing pip block.
 
-          # Verify the actual files which will be built.
-          echo "----- yt_flutter_musicapi -----"
-          grep -nE 'kotlin_version|gradle:8.9.1|buildPython|pip \{|install\(' "$YT_BUILD"
+          match = re.search(
+              r"(?ms)^([ \t]*)pip\s*\{.*?^\1\}",
+              text
+          )
 
-          echo "----- advanced_music_player -----"
-          grep -nE 'kotlin_version|gradle:8.9.1|compileSdk' "$ADV_BUILD"
+          if match is None:
+              raise SystemExit(
+                  "The yt_flutter_musicapi pip block was not found"
+              )
 
-          grep -qF 'buildPython("python3.11")' "$YT_BUILD"
-          grep -qF 'install("-r", "requirements.txt")' "$YT_BUILD"
+          indent = match.group(1)
+
+          replacement = (
+              f'{indent}pip {{\n'
+              f'{indent}    install("-r", "requirements.txt")\n'
+              f'{indent}}}'
+          )
+
+          text = (
+              text[:match.start()]
+              + replacement
+              + text[match.end():]
+          )
+
+          gradle_file.write_text(text, encoding="utf-8")
+          PY
+
+          echo "----- Patched yt_flutter_musicapi -----"
+
+          grep -nE \
+            'kotlin_version|com.android.tools.build:gradle|buildPython|abiFilters|pip \{|install\(' \
+            "$YT_BUILD"
+
           grep -qF 'ext.kotlin_version = "2.2.0"' "$YT_BUILD"
-          grep -qF 'ext.kotlin_version = "2.2.0"' "$ADV_BUILD"
+          grep -qF 'com.android.tools.build:gradle:8.9.1' "$YT_BUILD"
+          grep -qF 'buildPython("python3")' "$YT_BUILD"
+          grep -qF "abiFilters 'arm64-v8a'" "$YT_BUILD"
+          grep -qF 'install("-r", "requirements.txt")' "$YT_BUILD"
 
       - name: Build arm64 release APK
         run: flutter build apk --release --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
@@ -159,21 +238,31 @@ jobs:
       - name: Verify APK and architecture
         shell: bash
         run: |
+          set -euo pipefail
+
           APK="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
 
-          if [ ! -f "$APK" ]; then
-            echo "::error::Expected arm64 APK was not created"
+          if [[ ! -f "$APK" ]]; then
+            echo "::error::Expected APK was not created: $APK"
             exit 1
           fi
 
-          echo "APK found: $APK"
+          APK_ENTRIES="$(unzip -Z1 "$APK")"
 
-          if unzip -l "$APK" | grep -E 'lib/(armeabi-v7a|x86|x86_64)/'; then
-            echo "::error::APK contains non-arm64 native libraries"
+          if ! grep -q '^lib/arm64-v8a/' <<< "$APK_ENTRIES"; then
+            echo "::error::APK does not contain arm64-v8a native libraries"
             exit 1
           fi
 
-      - name: Upload APK
+          if grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/' <<< "$APK_ENTRIES"; then
+            echo "::error::APK contains a non-arm64 native library"
+            exit 1
+          fi
+
+          echo "Verified APK: $APK"
+          ls -lh "$APK"
+
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
           name: glass-music-apk-arm64
