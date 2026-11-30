@@ -13,6 +13,7 @@ import 'package:advanced_music_player/advanced_music_player.dart';
 
 import '../models/song.dart';
 import 'download_service.dart';
+import 'library_service.dart';
 import 'yt_service.dart';
 
 /// Playback status surfaced to the UI via [PlayerService.state].
@@ -69,9 +70,25 @@ class PlayerService {
   }
 
   /// Enqueues [song] at the end of the queue and starts playing it.
-  Future<void> playSong(Song song) async {
-    _queue.add(song); // enqueue
-    await _playAt(_queue.length - 1); // ...and play it
+  Future<void> playSong(Song song, {bool addToQueue = false}) async {
+    if (addToQueue && _queue.isNotEmpty) {
+      _queue.add(song);
+      await _playAt(_queue.length - 1);
+      return;
+    }
+    _queue
+      ..clear()
+      ..add(song);
+    await _playAt(0);
+  }
+
+  /// Plays a collection in order, starting at [index].
+  Future<void> playCollection(List<Song> songs, {int index = 0}) async {
+    if (songs.isEmpty || index < 0 || index >= songs.length) return;
+    _queue
+      ..clear()
+      ..addAll(songs);
+    await _playAt(index);
   }
 
   /// Advances to the next queued song, if any (no wrap-around at the end).
@@ -162,6 +179,11 @@ class PlayerService {
 
       lastError = null;
       state.value = PlayerState.playing;
+      try {
+        await LibraryService.instance.recordPlayed(song);
+      } catch (libraryError) {
+        debugPrint('PlayerService: playback started, but library history could not be saved: $libraryError');
+      }
     } catch (e, st) {
       _handleError(e, st, 'play "${song.title}"');
     }
