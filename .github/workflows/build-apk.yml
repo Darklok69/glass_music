@@ -86,43 +86,68 @@ jobs:
       # without having the Flutter extension in its Android library project.
       # Use the same compile SDK as the main application.
 
-      - name: Fix file_picker Android compileSdk
+      - name: Patch file_picker Android Gradle configuration
         shell: bash
         run: |
           set -euo pipefail
 
-          FILE_PICKER_BUILD="$HOME/.pub-cache/hosted/pub.dev/file_picker-10.3.10/android/build.gradle"
+          PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}"
+          FILE_PICKER_BUILD="$(find "$PUB_CACHE/hosted" \
+            -type f \
+            -path '*/file_picker-10.3.10/android/build.gradle' \
+            -print -quit)"
 
-          if [[ ! -f "$FILE_PICKER_BUILD" ]]; then
-            echo "::error::file_picker 10.3.10 build.gradle not found"
+          if [[ -z "$FILE_PICKER_BUILD" || ! -f "$FILE_PICKER_BUILD" ]]; then
+            echo "::error::file_picker 10.3.10 Android build.gradle was not found"
             exit 1
           fi
 
+          echo "Patching: $FILE_PICKER_BUILD"
+
           python3 - "$FILE_PICKER_BUILD" <<'PY'
           from pathlib import Path
+          import re
           import sys
 
           path = Path(sys.argv[1])
           text = path.read_text(encoding="utf-8")
 
-          old = "flutter.compileSdkVersion"
+          substitutions = [
+              (r"\\bflutter\\.compileSdkVersion\\b", "36"),
+              (r"\\bflutter\\.minSdkVersion\\b", "24"),
+              (r"\\bflutter\\.targetSdkVersion\\b", "36"),
+              (r"\\bflutter\\.ndkVersion\\b", '"26.3.11579264"'),
+          ]
 
-          if text.count(old) != 1:
+          changed = 0
+          for pattern, value in substitutions:
+              text, count = re.subn(pattern, value, text)
+              changed += count
+
+          remaining = sorted(set(re.findall(r"\\bflutter\\.[A-Za-z_]\\w*", text)))
+          if remaining:
               raise SystemExit(
-                  "Expected exactly one flutter.compileSdkVersion reference "
-                  "in file_picker Android build.gradle"
+                  "Unpatched Flutter Gradle properties remain in file_picker: "
+                  + ", ".join(remaining)
               )
 
-          text = text.replace(old, "36", 1)
+          if not re.search(r"(?m)^\\s*compileSdk(?:Version)?\\s*(?:=\\s*)?36\\b", text):
+              raise SystemExit(
+                  "file_picker compileSdk was not set to 36; refusing to continue"
+              )
+
           path.write_text(text, encoding="utf-8")
 
-          print("file_picker compileSdk successfully changed to 36")
+          print(f"Patched {changed} Flutter Gradle property reference(s).")
+          for number, line in enumerate(text.splitlines(), start=1):
+              if re.search(r"compileSdk|minSdk|targetSdk|ndkVersion", line):
+                  print(f"{number}: {line.strip()}")
           PY
 
-          grep -n "compileSdk" "$FILE_PICKER_BUILD"
-
-          grep -qE 'compileSdk[[:space:]]*=?[[:space:]]*36' "$FILE_PICKER_BUILD"
-
+          if grep -nE 'flutter\\.[A-Za-z_]' "$FILE_PICKER_BUILD"; then
+            echo "::error::Unpatched flutter Gradle property remains"
+            exit 1
+          fi
       - name: Prepare Android Gradle files and patch yt_flutter_musicapi
         shell: bash
         run: |
