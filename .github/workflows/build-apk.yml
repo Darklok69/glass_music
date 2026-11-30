@@ -243,6 +243,85 @@ jobs:
           print("yt_flutter_musicapi patched successfully")
           PY
 
+          # The upstream resolver used a four-second extraction timeout and
+          # hard-coded legacy YouTube clients. Keep the current yt-dlp defaults
+          # and allow the exact-video-ID lookup enough time to finish.
+          YT_PYTHON="$YT_ANDROID/src/main/python/globalsearcher.py"
+          YT_KOTLIN="$YT_ANDROID/src/main/kotlin/com/golanpiyush/yt_flutter_musicapi/YtFlutterMusicapiPlugin.kt"
+
+          test -f "$YT_PYTHON"
+          test -f "$YT_KOTLIN"
+
+          python3 - "$YT_PYTHON" "$YT_KOTLIN" <<'PY'
+          from pathlib import Path
+          import sys
+
+          python_path = Path(sys.argv[1])
+          source = python_path.read_text(encoding="utf-8")
+
+          legacy_clients = '''            "extractor_args": {
+                          "youtube": {
+                              "player_client": ["android", "web"],
+                              "player_skip": ["configs"],
+                              "skip": ["translated_subs", "hls"]
+                          }
+                      },
+          '''
+
+          if legacy_clients in source:
+              source = source.replace(
+                  legacy_clients,
+                  '''            # Use this yt-dlp release's maintained default player clients.
+          ''',
+                  1,
+              )
+          elif '"player_client": ["android", "web"]' in source:
+              raise SystemExit("Found legacy YouTube player clients in an unexpected format")
+          
+          start = source.find("    def get_audio_url_fast(")
+          end = source.find("\n    def get_audio_url(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not locate get_audio_url_fast() in globalsearcher.py")
+
+          fast_method = source[start:end]
+          replacements = {
+              '"socket_timeout": 5,': '"socket_timeout": 30,',
+              '"retries": 0,': '"retries": 2,',
+              '"fragment_retries": 0,': '"fragment_retries": 2,',
+              '"extractor_retries": 0,': '"extractor_retries": 2,',
+          }
+          for old, new in replacements.items():
+              if old not in fast_method:
+                  raise SystemExit(f"Expected fast resolver setting missing: {old}")
+              fast_method = fast_method.replace(old, new, 1)
+          source = source[:start] + fast_method + source[end:]
+          python_path.write_text(source, encoding="utf-8")
+
+          kotlin_path = Path(sys.argv[2])
+          kotlin = kotlin_path.read_text(encoding="utf-8")
+          start = kotlin.find("private fun handleGetAudioUrlFast")
+          end = kotlin.find("private fun handleFetchLyrics", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not locate the Kotlin fast audio URL handler")
+
+          handler = kotlin[start:end]
+          if "withTimeout(5000L)" not in handler:
+              raise SystemExit("Expected five-second Kotlin fast URL timeout was not found")
+          if "future.get(4, java.util.concurrent.TimeUnit.SECONDS)" not in handler:
+              raise SystemExit("Expected four-second Python future timeout was not found")
+
+          handler = handler.replace("withTimeout(5000L)", "withTimeout(60000L)", 1)
+          handler = handler.replace(
+              "future.get(4, java.util.concurrent.TimeUnit.SECONDS)",
+              "future.get(55, java.util.concurrent.TimeUnit.SECONDS)",
+              1,
+          )
+          kotlin = kotlin[:start] + handler + kotlin[end:]
+          kotlin_path.write_text(kotlin, encoding="utf-8")
+
+          print("Patched yt-dlp client selection and direct-ID stream timeouts")
+          PY
+
           echo "----- yt_flutter_musicapi configuration -----"
 
           grep -nE \
