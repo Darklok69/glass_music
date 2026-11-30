@@ -280,7 +280,6 @@ jobs:
               )
           elif '"player_client": ["android", "web"]' in source:
               raise SystemExit("Found legacy YouTube player clients in an unexpected format")
-              raise SystemExit("Found legacy YouTube player clients in an unexpected format")
           
           start = source.find("    def get_audio_url_fast(")
           end = source.find("\n    def get_audio_url(", start)
