@@ -1,64 +1,46 @@
 # ============================================================================
-# glass_music - personal, ad-free YouTube Music player with a liquid-glass UI
-# ============================================================================
-#
-# Target device: Redmi Note 11 (Snapdragon 680), Android 11, MIUI 13.
-#
-# Known constraints:
-#   - Opus streams cap at ~130-160 kbps, so playback tops out well below
-#     lossless (there is no 320 kbps MP3/AAC option either).
-#   - The yt_flutter_musicapi plugin embeds a Python runtime (yt-dlp +
-#     ytmusicapi), adding roughly 25 MB to the APK size.
-#   - YouTube stream URLs expire (usually within a few hours) and must be
-#     re-fetched for every playback - never cache them across sessions.
-#   - This app bypasses YouTube's Terms of Service (it skips ads and enables
-#     background playback). Personal use only - do not distribute.
+# glass_music - personal music player with a liquid-glass UI
+# Android keeps its existing Chaquopy / Media3 backends.
+# Windows uses youtube_explode_dart for search/stream resolution and
+# just_audio_windows for desktop playback.
 # ============================================================================
 
 name: glass_music
-description: Personal ad-free YouTube Music player with a liquid-glass UI (Redmi Note 11 / Android 11; personal use only).
+description: Personal music player with a liquid-glass UI for Android and Windows.
 version: 1.0.0+1
-publish_to: 'none' # private app, never published to pub.dev
+publish_to: 'none'
 
 environment:
-  sdk: '>=3.5.0 <4.0.0' # Dart 3.5+ (Flutter 3.24+); not yet Dart 4
+  sdk: '>=3.5.0 <4.0.0'
 
 dependencies:
-  # Flutter SDK bindings (widgets, material, foundation, ...).
   flutter:
     sdk: flutter
 
-  # YouTube Music search/browse + stream-URL extraction.
-  # NOTE: this plugin is UNMAINTAINED. The yt-dlp / ytmusicapi versions it
-  # relies on are pinned and tracked in docs/dependency-checklist.md -
-  # consult that file whenever YouTube changes break extraction.
+  # Existing Android YouTube Music backend (left in place for the APK build).
   yt_flutter_musicapi:
     git:
       url: https://github.com/golanpiyush/yt_flutter_musicapi.git
       ref: main
-  # Alternative if the git plugin above ever breaks for good (pure Dart, no
-  # embedded Python, but no YouTube Music browsing API):
-  # youtube_explode_dart: ^2.3.5
 
-  # Background playback with a Media3 media session: lock-screen and
-  # notification controls on Android 11 / MIUI 13.
+  # Existing Android Media3 background playback (left in place for Android).
   advanced_music_player: ^0.0.2
 
-  # Frosted "liquid glass" widgets (blur/translucency) for the UI.
+  # Windows desktop music search and stream resolution.
+  youtube_explode_dart: ^3.1.0
 
-  # App documents directory - cached thumbnails, downloaded tracks.
-  # (2.1.4 is the newest line that still supports Dart 3.5 / Flutter 3.24.)
+  # Windows desktop playback. Android continues to use advanced_music_player.
+  just_audio: ^0.10.6
+  just_audio_windows: 0.2.3
+
+  # App documents directory and HTTP downloads.
   path_provider: ^2.1.4
-
-  # Plain HTTP for thumbnail fetches, stream-URL refresh and downloads.
   http: ^1.2.0
 
 dev_dependencies:
-  # flutter_lints recommended rule set; wired up in analysis_options.yaml.
   flutter_lints: ^5.0.0
 
 flutter:
-  uses-material-design: true # Material icons for the player UI
+  uses-material-design: true
   assets:
-    # Default wallpaper rendered behind the glass panels (generated asset).
     - assets/wallpaper.png

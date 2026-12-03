@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi.dart';
 import 'package:yt_flutter_musicapi/yt_flutter_musicapi_platform_interface.dart';
 
@@ -19,6 +20,10 @@ class YtMusicService {
   static final YtMusicService instance = YtMusicService._();
 
   final YtFlutterMusicapi _api = YtFlutterMusicapi();
+  final yt.YoutubeExplode _desktopApi = yt.YoutubeExplode();
+
+  bool get _useDesktopBackend =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   Future<void>? _initializeFuture;
   bool _initialized = false;
@@ -42,6 +47,11 @@ class YtMusicService {
   }
 
   Future<void> _initializeOnce() async {
+    if (_useDesktopBackend) {
+      _initialized = true;
+      lastError = null;
+      return;
+    }
     try {
       final response = await _api.initialize(proxy: null, country: 'US');
       if (!response.success) {
@@ -63,6 +73,33 @@ class YtMusicService {
     if (trimmed.isEmpty) return const <Song>[];
 
     await initialize();
+    if (_useDesktopBackend) {
+      try {
+        final results = await _desktopApi.search.search(
+          trimmed,
+          filter: yt.TypeFilters.video,
+        );
+        final songs = results.take(limit).map((video) {
+          return Song(
+            id: video.id.value,
+            title: video.title,
+            artists: video.author,
+            album: '',
+            thumbnailUrl: video.thumbnails.highResUrl,
+            duration: video.duration?.toString(),
+          );
+        }).where((song) => song.id.isNotEmpty && song.title.isNotEmpty).toList(
+          growable: false,
+        );
+        _backendReady = true;
+        lastError = null;
+        return songs;
+      } catch (error) {
+        _backendReady = false;
+        lastError = error.toString();
+        rethrow;
+      }
+    }
     Object? lastFailure;
 
     for (var attempt = 0; attempt < _readyAttempts; attempt++) {
@@ -120,6 +157,7 @@ class YtMusicService {
   /// Start resolving the first visible result while the user is choosing.
   /// This is deliberately limited to the fast, exact-ID resolver.
   Future<void> prefetchStreamUrl(Song song) async {
+    if (_useDesktopBackend) return;
     if (song.id.isEmpty || !_backendReady || _readCachedUrl(song) != null) return;
     await _requestFastUrl(song);
   }
@@ -133,6 +171,27 @@ class YtMusicService {
     if (cached != null) return cached;
 
     await initialize();
+    if (_useDesktopBackend) {
+      try {
+        final manifest = await _desktopApi.videos.streamsClient.getManifest(song.id);
+        final streams = manifest.audioOnly;
+        if (streams.isEmpty) {
+          throw StateError('No audio-only stream is available for this video.');
+        }
+        final url = streams.withHighestBitrate().url.toString();
+        if (url.isEmpty) {
+          throw StateError('The video did not return a playable audio URL.');
+        }
+        song.audioUrl = url;
+        _rememberUrl(song.id, url);
+        _backendReady = true;
+        lastError = null;
+        return url;
+      } catch (error) {
+        lastError = 'Windows stream lookup failed: $error';
+        rethrow;
+      }
+    }
 
     // Try the exact video ID first. For a cold Library launch, the plugin may
     // still be creating its Python searcher; retry that cheap readiness error

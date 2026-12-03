@@ -8,6 +8,21 @@ Flutter and targeting a **Redmi Note 11 (Snapdragon 680, Android 11, MIUI 13)**.
 > redistribute.** If you want to support the artists you listen to, consider
 > YouTube Premium.
 
+## Windows desktop build
+
+A separate Windows x64 target is available on the `windows-desktop` branch.
+It keeps Android's current implementation unchanged and switches to desktop
+audio and search services when running on Windows.
+
+- **Windows search and stream lookup** — `youtube_explode_dart`.
+- **Windows playback** — `just_audio` with `just_audio_windows`.
+- **Windows build instructions** — [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md).
+- **Windows release workflow** — `.github/workflows/build-windows.yml`; it creates
+  the Windows runner and uploads a ZIP containing the EXE, DLLs, and data folder.
+
+The Windows build does not provide Android Media3 background playback or
+Android notification / lock-screen controls.
+
 ## How it works
 
 - **Search & metadata** — `yt_flutter_musicapi` (git dependency) runs Python
