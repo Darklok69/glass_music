@@ -31,7 +31,7 @@ dependencies:
 
   # Windows desktop playback. Android continues to use advanced_music_player.
   just_audio: ^0.10.6
-  just_audio_windows: ^0.2.4
+  just_audio_windows: 0.2.3
 
   # App documents directory and HTTP downloads.
   path_provider: ^2.1.4
