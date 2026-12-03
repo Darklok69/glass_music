@@ -1,0 +1,75 @@
+name: Build Glass Music for Windows
+
+on:
+  push:
+    branches:
+      - windows-desktop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 release
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.0'
+          channel: stable
+          cache: true
+
+      - name: Check Windows build tools
+        shell: pwsh
+        run: |
+          flutter --version
+          flutter doctor -v
+
+      - name: Generate the Windows desktop runner
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "windows/CMakeLists.txt")) {
+            flutter create --platforms=windows --org com.example --project-name glass_music .
+          }
+
+          if (-not (Test-Path "windows/CMakeLists.txt")) {
+            throw "Flutter did not generate the Windows runner."
+          }
+
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+
+      - name: Build release application
+        run: flutter build windows --release --verbose
+
+      - name: Verify and package Windows application
+        shell: pwsh
+        run: |
+          $releaseDir = "build/windows/x64/runner/Release"
+          $exe = Join-Path $releaseDir "glass_music.exe"
+
+          if (-not (Test-Path $exe)) {
+            throw "Expected application executable was not created: $exe"
+          }
+
+          $archive = "build/glass-music-windows-x64.zip"
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath $archive -Force
+
+          Write-Host "Windows application verified:"
+          Get-Item $exe | Format-List FullName, Length, LastWriteTime
+          Get-Item $archive | Format-List FullName, Length, LastWriteTime
+
+      - name: Upload Windows release
+        uses: actions/upload-artifact@v4
+        with:
+          name: glass-music-windows-x64
+          path: build/glass-music-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
