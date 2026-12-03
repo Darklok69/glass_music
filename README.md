@@ -8,6 +8,26 @@ Flutter and targeting a **Redmi Note 11 (Snapdragon 680, Android 11, MIUI 13)**.
 > redistribute.** If you want to support the artists you listen to, consider
 > YouTube Premium.
 
+## Windows HTML desktop app
+
+A separate HTML/CSS/JavaScript desktop client is in [desktop/](desktop/).
+It is packaged with Tauri 2 and built independently from Flutter.
+
+- **UI:** HTML, CSS and JavaScript, styled after the purple glass reference.
+- **Windows runtime:** Tauri 2 with Microsoft's WebView2.
+- **Search:** official YouTube Data API v3 (requires your own API key entered in app Settings).
+- **Playback:** official YouTube embedded player (ads and embedding restrictions remain).
+- **Build guide:** [desktop/README.md](desktop/README.md).
+- **Build workflow:** `.github/workflows/build-windows-html.yml`.
+
+You can paste a YouTube video URL or ID and play it without a search API key.
+Searching by title or artist requires a YouTube Data API v3 key. The key stays
+in local app storage and is not committed to this repository.
+
+The earlier experimental Flutter Windows build is on the separate
+`windows-desktop` branch. The HTML/Tauri Windows client is on
+`windows-html`. Neither changes the Android APK workflow.
+
 ## How it works
 
 - **Search & metadata** — `yt_flutter_musicapi` (git dependency) runs Python
