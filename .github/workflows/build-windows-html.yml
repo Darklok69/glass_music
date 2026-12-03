@@ -1,0 +1,60 @@
+name: Build Glass Music HTML for Windows
+
+on:
+  push:
+    branches:
+      - windows-html
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-windows-html.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Tauri Windows x64 installer
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Build Glass Music Windows installer
+        working-directory: desktop
+        run: npm run tauri:build
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $bundleDir = "desktop/src-tauri/target/release/bundle/nsis"
+          $installer = Get-ChildItem -Path $bundleDir -Filter "*-setup.exe" -File | Select-Object -First 1
+
+          if ($null -eq $installer) {
+            throw "Tauri did not create an NSIS setup executable in $bundleDir"
+          }
+
+          Write-Host "Installer verified:"
+          $installer | Format-List FullName, Length, LastWriteTime
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: glass-music-html-windows-x64
+          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
