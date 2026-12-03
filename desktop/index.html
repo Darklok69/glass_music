@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#35177b">
+  <title>Glass Music</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-row"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-name">glass<span>music</span></div></div>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="home"><span class="nav-icon">⌂</span>Home</button>
+        <button class="nav-item" data-view="favorites"><span class="nav-icon">♡</span>Favorite tracks</button>
+        <button class="nav-item" data-view="library"><span class="nav-icon">▣</span>My media library</button>
+      </nav>
+      <div class="sidebar-search"><input id="search-input" type="search" placeholder="Search songs, artists..." autocomplete="off" aria-label="Search YouTube"><button id="search-button" class="search-icon-button" aria-label="Search">⌕</button></div>
+      <p class="search-hint">Search uses YouTube's official catalogue.</p>
+      <button id="create-playlist" class="create-playlist"><span>＋</span>Create new playlist</button>
+      <div class="side-divider"></div>
+      <div class="side-section-heading">YOUR MOODS</div>
+      <div class="mood-list">
+        <button data-query="ambient chill music">Ambient</button><button data-query="rock anthems">Rock Anthems</button>
+        <button data-query="indie pop">Indie Pop</button><button data-query="top gaming soundtracks">Top gaming tracks</button>
+        <button data-query="90s pop rock">90s Pop Rock</button><button data-query="deep house">Deep House</button>
+        <button data-query="ambient relaxation">Ambient Relaxation</button><button data-query="lofi study music">Study Mix</button>
+      </div>
+      <div class="sidebar-spacer"></div>
+      <div class="profile-row"><div class="profile-avatar">G</div><div><strong>My profile</strong><small>Personal listening space</small></div><button id="settings-button" class="settings-button" title="Settings" aria-label="Settings">⚙</button></div>
+      <div class="sidebar-footer">A calmer place for your music.</div>
+    </aside>
+    <main class="main-content">
+      <header class="topbar"><div><div class="eyebrow">YOUR PERSONAL SOUNDSPACE</div><h1 id="page-title">Special for you</h1><p id="page-subtitle">A little space for whatever you feel like hearing.</p></div>
+        <div class="top-actions"><div class="connection-pill"><span class="connection-dot"></span><span id="connection-label">Ready to connect</span></div><button id="top-settings-button" class="round-icon-button" title="Settings" aria-label="Settings">⚙</button></div>
+      </header>
+      <section class="featured-section" aria-label="Featured moods">
+        <button class="feature-card feature-game" data-query="video game music soundtrack"><span class="feature-count">✦ Curated for you</span><span class="artwork game-art"><span class="game-pad"><i></i><b></b><em></em></span></span><span class="feature-copy"><strong>Video Game Music</strong><small>Soundtracks &amp; game themes</small></span></button>
+        <button class="feature-card feature-indie" data-query="indie pop music"><span class="feature-count">✦ Fresh discoveries</span><span class="artwork indie-art"><i></i><i></i><i></i><i></i><i></i></span><span class="feature-copy"><strong>Indie Pop</strong><small>Bright sounds, new voices</small></span></button>
+        <button class="feature-card feature-retro" data-query="80s retro music"><span class="feature-count">✦ Timeless favourites</span><span class="artwork retro-art"><span class="retro-sun"></span><span class="retro-shapes"></span></span><span class="feature-copy"><strong>Retro 80s</strong><small>All the classics</small></span></button>
+      </section>
+      <section class="content-grid">
+        <section class="playlist-panel">
+          <div class="section-heading"><div><div class="eyebrow">YOUR COLLECTION</div><h2 id="list-title">Playlist</h2></div><div class="section-actions"><span id="result-count" class="muted-label">Search to find music</span><button id="clear-list" class="text-button">Clear</button></div></div>
+          <div class="track-header"><span>#</span><span>TITLE</span><span>ARTIST / CHANNEL</span><span>TIME</span><span></span></div>
+          <div id="track-list" class="track-list"><div class="empty-state"><div class="empty-orb"><span>♫</span></div><strong>Your next favourite is out there.</strong><p>Search for a song, artist or soundtrack to fill this space.</p><button id="empty-search-button" class="soft-button">Start searching</button></div></div>
+          <div id="status-message" class="status-message" role="status" aria-live="polite"></div>
+        </section>
+        <aside class="genres-panel">
+          <div class="section-heading genre-heading"><div><div class="eyebrow">PICK A FEELING</div><h2>Genres</h2></div></div>
+          <div class="genre-grid">
+            <button data-query="indie music">Indie</button><button data-query="country music">Country</button>
+            <button data-query="blues music">Blues</button><button data-query="drum and bass">Drum &amp; Bass</button>
+            <button data-query="latin music">Latino</button><button data-query="pop music">Pop</button>
+            <button data-query="electronic music">Electro</button><button data-query="folk music">Folk Music</button>
+            <button data-query="jazz music">Jazz</button><button data-query="dubstep music">Dubstep</button>
+            <button data-query="sleep ambient music">Sleep</button><button data-query="ambient music">Ambient</button>
+            <button class="genre-wide" data-query="underground rap">Underground Rap</button>
+          </div>
+          <div class="tip-card"><span class="tip-icon">✧</span><strong>Made for listening</strong><p>Play videos through YouTube's embedded player, with the original creator controls and ads.</p></div>
+        </aside>
+      </section>
+      <footer class="player-bar">
+        <div class="now-playing"><div id="now-art" class="now-art"><span>♫</span></div><div class="now-copy"><strong id="now-title">Nothing playing yet</strong><small id="now-artist">Choose a track to begin</small></div><button id="favorite-current" class="like-button" title="Add to favorites" aria-label="Add to favorites">♡</button></div>
+        <div class="transport"><div class="transport-buttons"><button id="previous-button" class="transport-button" title="Previous">|◀</button><button id="play-button" class="play-button" title="Open player">▶</button><button id="next-button" class="transport-button" title="Next">▶|</button></div><div class="progress-row"><span id="current-time">0:00</span><div class="progress-track"><div id="progress-fill"></div></div><span id="total-time">—:—</span></div></div>
+        <div class="player-right"><span class="youtube-mark">YouTube</span><button id="open-player-button" class="open-player-button">Open player ↗</button></div>
+      </footer>
+    </main>
+  </div>
+  <dialog id="settings-dialog" class="glass-dialog settings-dialog">
+    <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Close settings">×</button></form>
+    <div class="eyebrow">PREFERENCES</div><h2>Connect YouTube search</h2>
+    <p class="dialog-description">To search inside the app, add a YouTube Data API v3 key. It is saved only in this app on this Windows device and is never committed to GitHub.</p>
+    <label class="field-label" for="api-key-input">YouTube Data API key</label>
+    <div class="key-field"><input id="api-key-input" type="password" placeholder="Paste your API key" autocomplete="off"><button id="toggle-key-visibility" type="button" class="key-toggle">Show</button></div>
+    <div class="dialog-note">Create a key in Google Cloud, enable YouTube Data API v3, and restrict the key to that API. The key is not a password; do not share it publicly.</div>
+    <div class="dialog-actions"><button id="clear-api-key" type="button" class="soft-button">Remove key</button><button id="save-api-key" type="button" class="primary-button">Save settings</button></div>
+    <p id="settings-status" class="status-message" role="status"></p>
+  </dialog>
+  <dialog id="player-dialog" class="glass-dialog player-dialog">
+    <form method="dialog" class="dialog-close-form"><button id="close-player" class="dialog-close" aria-label="Close player">×</button></form>
+    <div class="player-dialog-head"><div><div class="eyebrow">NOW PLAYING ON YOUTUBE</div><h2 id="dialog-track-title">Choose a track</h2><p id="dialog-track-artist">YouTube's original player and controls</p></div><span class="youtube-mark">YouTube</span></div>
+    <div class="youtube-frame-wrap"><div id="youtube-player"></div></div>
+    <p id="player-error" class="player-error" role="status" aria-live="polite">The YouTube player will appear here when you choose a video.</p>
+    <div class="dialog-footer-note">Playback is provided by YouTube. Ads and video availability restrictions may apply.</div>
+  </dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
