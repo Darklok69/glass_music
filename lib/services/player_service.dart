@@ -10,6 +10,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 
 import 'package:advanced_music_player/advanced_music_player.dart';
 
@@ -58,6 +59,10 @@ class PlayerService {
   /// in android/app/src/main/AndroidManifest.xml (the service itself is
   /// declared by the plugin and merged in by the manifest merger).
   final AdvancedMusicPlayer _player = AdvancedMusicPlayer();
+  final ja.AudioPlayer _desktopPlayer = ja.AudioPlayer();
+
+  bool get _useDesktopPlayer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   bool _initialized = false;
   Future<void>? _initializeFuture;
@@ -71,6 +76,21 @@ class PlayerService {
 
   Future<void> _initializeOnce() async {
     try {
+      if (_useDesktopPlayer) {
+        _desktopPlayer.playerStateStream.listen((playerState) {
+          if (playerState.processingState == ja.ProcessingState.completed) {
+            state.value = PlayerState.stopped;
+          } else if (playerState.playing) {
+            state.value = PlayerState.playing;
+          } else if (state.value == PlayerState.playing) {
+            state.value = PlayerState.paused;
+          }
+        });
+        _initialized = true;
+        state.value = PlayerState.stopped;
+        debugPrint('PlayerService: initialized Windows audio player');
+        return;
+      }
       await _player.initialize();
       _initialized = true;
       state.value = PlayerState.stopped;
@@ -123,17 +143,23 @@ class PlayerService {
     switch (state.value) {
       case PlayerState.playing:
         try {
-          // verify method name against the actual plugin API
-          await _player.pause();
+          if (_useDesktopPlayer) {
+            await _desktopPlayer.pause();
+          } else {
+            await _player.pause();
+          }
           state.value = PlayerState.paused;
         } catch (e, st) {
           _handleError(e, st, 'pause');
         }
       case PlayerState.paused:
         try {
-          // advanced_music_player 0.0.2 has play(), not resume() (verified
-          // against plugin source) — play() resumes a paused player.
-          await _player.play();
+          if (_useDesktopPlayer) {
+            unawaited(_desktopPlayer.play());
+          } else {
+            // advanced_music_player 0.0.2 uses play() to resume.
+            await _player.play();
+          }
           state.value = PlayerState.playing;
         } catch (e, st) {
           _handleError(e, st, 'play (resume)');
@@ -151,8 +177,11 @@ class PlayerService {
   /// Seeks the current playback position.
   Future<void> seek(Duration position) async {
     try {
-      // verify seek signature against the actual plugin API
-      await _player.seek(position);
+      if (_useDesktopPlayer) {
+        await _desktopPlayer.seek(position);
+      } else {
+        await _player.seek(position);
+      }
     } catch (e, st) {
       _handleError(e, st, 'seek');
     }
@@ -187,9 +216,17 @@ class PlayerService {
         url = resolved;
       }
 
-      // NOTE: exact AdvancedMusicPlayer API may differ — verify against the
-      // plugin before building (see the note on [_player] above).
-      await _player.playUrl(url, title: song.title, artist: song.artists);
+      if (_useDesktopPlayer) {
+        if (localPath != null) {
+          await _desktopPlayer.setFilePath(localPath);
+        } else {
+          await _desktopPlayer.setUrl(url);
+        }
+        unawaited(_desktopPlayer.play());
+      } else {
+        // Android background playback remains on the existing Media3 plugin.
+        await _player.playUrl(url, title: song.title, artist: song.artists);
+      }
 
       lastError = null;
       state.value = PlayerState.playing;
