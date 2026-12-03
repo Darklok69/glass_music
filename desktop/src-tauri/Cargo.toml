@@ -1,0 +1,16 @@
+[package]
+name = "glass-music-desktop"
+version = "1.0.0"
+description = "Glass Music desktop player"
+authors = ["Glass Music"]
+edition = "2021"
+
+[lib]
+name = "glass_music_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
